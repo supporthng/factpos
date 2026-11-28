@@ -25,6 +25,10 @@ describe("ediciones", () => {
     }
     expect(nombreEdicion("BARBERIA")).toBe("FactPOS Barbería");
   });
+  it("boutique enciende solo su módulo", () => {
+    expect(edicionPorId("BOUTIQUE")?.modulos).toEqual(["BOUTIQUE"]);
+    expect(nombreEdicion("BOUTIQUE")).toBe("FactPOS Boutique");
+  });
   it("gomera enciende neumáticos y servicios de taller", () => {
     expect(edicionPorId("GOMERA")?.modulos).toEqual(["GOMERA", "LAVADO"]);
     expect(nombreEdicion("GOMERA")).toBe("FactPOS Gomera");
