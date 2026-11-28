@@ -126,6 +126,14 @@ function ModulosExtra() {
         {msg && <p className="suave" style={{ margin: "6px 0 0" }}>{msg}</p>}
       </div>
       <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
+        <h3 style={{ marginTop: 0 }}>Ropa, zapatos, carteras y accesorios</h3>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="checkbox" checked={d.extra.includes("BOUTIQUE")} onChange={(e) => void cambiar("BOUTIQUE", e.target.checked)} />
+          <span>Este negocio vende artículos con talla y color (modelos con sus variantes y etiquetas de código de barras)</span>
+        </label>
+        <p className="suave" style={{ margin: "6px 0 0" }}>Agrega «Modelos y tallas» en Inventario.</p>
+      </div>
+      <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
         <h3 style={{ marginTop: 0 }}>Gomera y venta de neumáticos</h3>
         <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input type="checkbox" checked={d.extra.includes("GOMERA")} onChange={(e) => void cambiar("GOMERA", e.target.checked)} />

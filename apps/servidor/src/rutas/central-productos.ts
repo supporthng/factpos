@@ -17,7 +17,7 @@ const monto = z.string().regex(/^\d+(\.\d{1,2})?$/, "Monto inválido");
 const montoCosto = z.string().regex(/^\d+(\.\d{1,4})?$/, "Costo inválido");
 const cant = z.string().regex(/^\d+(\.\d{1,3})?$/, "Cantidad inválida");
 
-const ProductoSchema = z
+export const ProductoSchema = z
   .object({
     sku: z.string().trim().min(1).max(30),
     nombre: z.string().trim().min(2).max(120),
@@ -73,7 +73,7 @@ const ProductoSchema = z
 
 type Producto = z.infer<typeof ProductoSchema>;
 
-async function guardar(c: PoolClient, empresaId: string, usuarioId: string | null, id: string, p: Producto, nuevo: boolean) {
+export async function guardar(c: PoolClient, empresaId: string, usuarioId: string | null, id: string, p: Producto, nuevo: boolean) {
   // Códigos de barra únicos en toda la empresa
   const codigos = p.presentaciones.flatMap((x) => x.codigos);
   if (codigos.length) {

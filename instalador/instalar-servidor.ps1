@@ -51,7 +51,7 @@ param(
   [string]$Empresa = "",
   [string]$Licencia = "",
   [string]$TipoNegocio = "",          # TIENDA | MUEBLERIA | RESTAURANTE | BAR | DISCOTECA | COMIDA_RAPIDA | FARMACIA (lo elige el instalador)
-  [string]$Modulos = "",              # funciones adicionales separadas por coma: LAVADO,GOMERA,SALON (se encienden al crear la empresa)
+  [string]$Modulos = "",              # funciones adicionales separadas por coma: LAVADO,GOMERA,SALON,BOUTIQUE (se encienden al crear la empresa)
   [string]$Portal = "https://factpos.app",
   [switch]$NoInteractivo
 )
@@ -76,7 +76,7 @@ if ($CodigoInstalacion -match '^FPS1-(.+)$') {
 $Empresa = ($Empresa.Trim().ToLower() -replace '\s', '')
 $TipoNegocio = $TipoNegocio.Trim().ToUpper()
 $Modulos = (($Modulos -split "[,; ]+" | ForEach-Object { $_.Trim().ToUpper() } | Where-Object { $_ }) -join ",")
-foreach ($m in ($Modulos -split ",")) { if ($m -and $m -notin @("MESAS","LAVADO","SALON","GOMERA")) { throw "Función adicional no válida: $m" } }
+foreach ($m in ($Modulos -split ",")) { if ($m -and $m -notin @("MESAS","LAVADO","SALON","GOMERA","BOUTIQUE")) { throw "Función adicional no válida: $m" } }
 if ($TipoNegocio -and $TipoNegocio -notin @("TIENDA","MUEBLERIA","RESTAURANTE","BAR","DISCOTECA","COMIDA_RAPIDA","FARMACIA")) { throw "Tipo de negocio no válido: $TipoNegocio" }
 $Portal = $Portal.TrimEnd("/")
 if ($Master -and -not $Empresa) { throw "El servidor principal necesita el nombre corto de la empresa (-Empresa)" }
