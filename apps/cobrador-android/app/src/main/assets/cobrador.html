@@ -107,10 +107,15 @@ const S = {
   ruta: leer("cb_ruta", null),       // lo último que mandó el servidor: { generadaEn, hoy, filas }
   ops: leer("cb_ops", []),           // cobros y visitas hechos en la calle: { id, tipo, estado: P|E|R, ... }
   seq: leer("cb_seq", 0),
+  cat: leer("cb_cat", null),         // catálogo y clientes para cotizar sin internet
+  draft: leer("cb_draft", null),     // cotización a medio hacer
+  bprod: "", bcli: "",
   duenio: leer("cb_duenio", null),   // quién hizo lo que hay guardado: nunca se envía bajo otro usuario
   vista: "ruta", plan: null, busca: "", enLinea: true, sincronizando: false, mensaje: "", cargando: false, sesionVencida: false, hoja: null, recibo: null, form: {},
 };
 const guardarOps = () => guardar("cb_ops", S.ops);
+const guardarBorrador = () => guardar("cb_draft", S.draft);
+{ const corte = Date.now() - 7 * 86400e3; S.ops = S.ops.filter((o) => o.estado !== "E" || Date.parse(o.hechaEn) > corte); guardarOps(); }
 const pendientes = () => S.ops.filter((o) => o.estado === "P");
 
 /** La ruta que ve el cobrador: lo que mandó el servidor más lo que ya hizo y aún no se ha enviado. */
@@ -173,7 +178,7 @@ async function sincronizar(avisar) {
         S.sesionVencida = false;
         for (const x of r.json.resultados) {
           const o = S.ops.find((y) => y.id === x.id); if (!o) continue;
-          if (x.ok) { o.estado = "E"; o.enviadaEn = new Date().toISOString(); if (x.recibo) { o.recibo = x.recibo; o.saldoNuevo = x.saldoNuevo; } }
+          if (x.ok) { o.estado = "E"; o.enviadaEn = new Date().toISOString(); if (x.recibo) { o.recibo = x.recibo; o.saldoNuevo = x.saldoNuevo; } if (o.tipo === "COTIZACION") { o.numero = x.numero; o.totalServidor = x.total; o.vence = x.vence; } }
           else if (x.definitivo) { o.estado = "R"; o.error = x.error; }
         }
         guardarOps();
@@ -184,6 +189,10 @@ async function sincronizar(avisar) {
       const r = await api("GET", "/central/cobrador/ruta");
       if (r.estado === 401) { S.sesionVencida = true; return; }
       if (r.estado === 200 && r.json) { S.ruta = r.json; guardar("cb_ruta", S.ruta); S.sesionVencida = false; }
+      if (r.estado === 200 && (!S.cat || Date.now() - Date.parse(S.cat.generadoEn) > 6 * 3600e3 || avisar)) {
+        const c = await api("GET", "/central/cobrador/catalogo");
+        if (c.estado === 200 && c.json) { S.cat = c.json; guardar("cb_cat", S.cat); }
+      }
     }
   } finally { S.sincronizando = false; pintarEstado(); }
 }
@@ -198,10 +207,10 @@ function cabecera(titulo, atras) {
 }
 function menuInferior() {
   const pn = pendientes().length;
-  return `<nav><button data-a="vista:ruta" class="${S.vista === "ruta" ? "on" : ""}"><b>🗺</b>Ruta</button><button data-a="vista:hoy" class="${S.vista === "hoy" ? "on" : ""}"><b>🧾</b>Hoy${pn ? " (" + pn + ")" : ""}</button></nav>`;
+  return `<nav><button data-a="vista:ruta" class="${S.vista === "ruta" ? "on" : ""}"><b>🗺</b>Ruta</button><button data-a="vista:cotizar" class="${S.vista === "cotizar" ? "on" : ""}"><b>📋</b>Cotizar</button><button data-a="vista:hoy" class="${S.vista === "hoy" ? "on" : ""}"><b>🧾</b>Hoy${pn ? " (" + pn + ")" : ""}</button></nav>`;
 }
 /** Mientras se escribe un cobro o una visita no se redibuja (se perdería el teclado); la pantalla se actualiza al salir de ella. */
-const enFormulario = () => S.vista === "cobrar" || S.vista === "visita";
+const enFormulario = () => S.vista === "cobrar" || S.vista === "visita" || S.vista === "cot-nueva";
 function pintarEstado() { if (!enFormulario() && !S.hoja) pintar(); }
 
 function pintar() {
@@ -210,6 +219,9 @@ function pintar() {
   let html;
   if (v === "ruta") html = cabecera("Ruta de hoy") + `<main>${htmlRuta()}</main>` + menuInferior();
   else if (v === "hoy") html = cabecera("Lo de hoy") + `<main>${htmlHoy()}</main>` + menuInferior();
+  else if (v === "cotizar") html = cabecera("Cotizaciones") + `<main>${htmlCotizar()}</main>` + menuInferior();
+  else if (v === "cot-nueva") html = cabecera("Nueva cotización", true) + `<main>${htmlCotNueva()}</main>`;
+  else if (v === "cot-det") html = cabecera("Cotización", true) + `<main>${htmlCotDet()}</main>`;
   else if (v === "detalle") html = cabecera("Cliente", true) + `<main>${htmlDetalle()}</main>`;
   else if (v === "cobrar") html = cabecera("Cobrar", true) + `<main>${htmlCobrar()}</main>`;
   else if (v === "visita") html = cabecera("Registrar visita", true) + `<main>${htmlVisita()}</main>`;
@@ -324,7 +336,7 @@ function htmlRecibo() {
 
 function htmlHoy() {
   const hoy = hoyLocal();
-  const ops = S.ops.filter((o) => o.hechaEn.slice(0, 10) === hoy || o.estado !== "E").sort((a, b) => b.hechaEn.localeCompare(a.hechaEn));
+  const ops = S.ops.filter((o) => (o.tipo === "COBRO" || o.tipo === "GESTION") && (o.hechaEn.slice(0, 10) === hoy || o.estado !== "E")).sort((a, b) => b.hechaEn.localeCompare(a.hechaEn));
   const ok = ops.filter((o) => o.tipo === "COBRO" && o.estado !== "R");
   const porForma = {}; for (const o of ok) porForma[o.formaPago] = (porForma[o.formaPago] || 0) + centavos(o.monto);
   const total = Object.values(porForma).reduce((a, b) => a + b, 0);
@@ -343,7 +355,72 @@ function htmlHoy() {
   return h;
 }
 
+/* ---------- Cotizaciones ---------- */
+const lineaTotal = (l) => Math.round(l.cantidad * l.precio * (l.incluyeItbis ? 1 : 1 + l.tasaItbis) * 100) / 100;
+const totalLineas = (ls) => ls.reduce((a, l) => a + lineaTotal(l), 0);
+const misCotizaciones = () => S.ops.filter((o) => o.tipo === "COTIZACION").sort((a, b) => b.hechaEn.localeCompare(a.hechaEn));
+const pedidoDe = (cotId) => S.ops.find((o) => o.tipo === "PEDIDO" && o.cotizacionId === cotId && o.estado !== "R");
+const codCot = (o) => o.numero || "Provisional";
+
+function htmlCotizar() {
+  let h = aviso();
+  h += `<button class="grande" style="margin:0 0 12px" data-a="cot-nueva" ${S.cat ? "" : "disabled"}>＋ Nueva cotización</button>`;
+  if (!S.cat) h += `<div class="aviso">Falta bajar el catálogo de productos. Con internet, toque «Actualizar» en la Ruta.</div>`;
+  const ls = misCotizaciones();
+  if (!ls.length) return h + '<div class="vacio">Aquí verá las cotizaciones que haga desde el teléfono.</div>';
+  for (const o of ls) {
+    const ped = pedidoDe(o.id);
+    h += `<div class="tarjeta toque" data-a="cot-ver:${o.id}"><div class="fila2"><span class="nombre">${esc(o.clienteNombre)}</span><span class="monto">${dinero(o.totalServidor || totalLineas(o.lineas))}</span></div>
+      <div class="suave">${esc(codCot(o))} · ${fechaCorta(o.hechaEn)} ${horaCorta(o.hechaEn)}</div>
+      <div style="margin-top:6px">${o.estado === "E" ? '<span class="etq verde">Registrada ✓</span>' : o.estado === "R" ? '<span class="etq rojo">No aceptada</span>' : '<span class="etq ambar">Sin enviar</span>'}${ped ? '<span class="etq gris">Pedido solicitado</span>' : ""}</div></div>`;
+  }
+  return h;
+}
+
+function htmlCotNueva() {
+  const d = S.draft; if (!d) return "";
+  const q = S.bprod.trim().toLowerCase();
+  const res = q.length >= 2 ? (S.cat?.productos || []).filter((p) => (p.nombre + " " + (p.sku || "")).toLowerCase().includes(q)).slice(0, 25) : [];
+  return `<div class="tarjeta toque" data-a="cot-cliente"><div class="suave">Cliente</div><div class="nombre">${d.cliente ? esc(d.cliente.nombre) : "Elegir cliente…"}</div>${d.cliente?.telefono ? `<div class="suave">${esc(d.cliente.telefono)}</div>` : ""}</div>
+  <label>Agregar producto</label><input id="bprod" type="search" placeholder="Escriba al menos 2 letras" value="${esc(S.bprod)}">
+  ${res.map((p) => `<div class="tarjeta toque" style="margin:8px 0 0;padding:10px 12px" data-a="cot-add:${p.id}"><div class="fila2"><span>${esc(p.nombre)}</span><span class="monto">${dinero(p.precio)}</span></div></div>`).join("")}
+  ${q.length >= 2 && !res.length ? '<div class="suave" style="margin-top:8px">No hay productos con ese nombre.</div>' : ""}
+  <label>Productos de la cotización</label>
+  ${d.lineas.length ? d.lineas.map((l, i) => `<div class="tarjeta"><div class="fila2"><span class="nombre" style="font-size:15.5px">${esc(l.nombre)}</span><span class="monto">${dinero(lineaTotal(l))}</span></div>
+     <div class="fila2" style="margin-top:8px"><span class="suave">${dinero(l.precio)} c/u</span><span><button class="chip" data-a="cot-menos:${i}">−</button> <b style="padding:0 10px">${l.cantidad}</b> <button class="chip" data-a="cot-mas:${i}">＋</button> <button class="chip" data-a="cot-quitar:${i}">🗑</button></span></div></div>`).join("") : '<div class="suave">Todavía no hay productos.</div>'}
+  <div class="tarjeta"><div class="fila2"><span class="suave">Total aproximado</span><span class="monto" style="font-size:22px">${dinero(totalLineas(d.lineas))}</span></div><div class="suave" style="font-size:12.5px">El precio final lo confirma la tienda al registrarla.</div></div>
+  <label>Nota (opcional)</label><input id="nota" value="${esc(d.notas || "")}" maxlength="300">
+  <button class="grande" data-a="cot-guardar" ${d.cliente && d.lineas.length ? "" : "disabled"}>Guardar cotización</button>
+  <button class="grande mal" data-a="cot-descartar">Descartar</button>`;
+}
+
+function textoCot(o) {
+  const lin = o.lineas.map((l) => `• ${l.cantidad} x ${l.nombre} — ${dinero(lineaTotal(l))}`).join("\n");
+  return `*Cotización ${o.numero || "(provisional)"}*\n${S.sesion.empresa.nombre}\n\nCliente: ${o.clienteNombre}\n${lin}\n\n*Total: ${dinero(o.totalServidor || totalLineas(o.lineas))}*${o.vence ? "\nVálida hasta el " + fechaCorta(o.vence) : ""}${o.numero ? "" : "\n(Precio sujeto a confirmación de la tienda)"}`;
+}
+function htmlCotDet() {
+  const o = S.ops.find((x) => x.id === S.cotVer); if (!o) return "";
+  const ped = pedidoDe(o.id);
+  return `${aviso()}<div class="recibo"><h2>${o.numero ? "Cotización " + esc(o.numero) : "Cotización provisional"}</h2><div class="suave" style="text-align:center;margin-bottom:8px">${esc(o.clienteNombre)}</div>
+   ${o.lineas.map((l) => `<div class="linea"><span>${l.cantidad} × ${esc(l.nombre)}</span><b>${dinero(lineaTotal(l))}</b></div>`).join("")}
+   <div class="linea"><span>Total${o.totalServidor ? "" : " aprox."}</span><b>${dinero(o.totalServidor || totalLineas(o.lineas))}</b></div>
+   ${o.vence ? `<div class="linea"><span>Válida hasta</span><span>${fechaCorta(o.vence)}</span></div>` : ""}</div>
+  ${o.estado === "R" ? `<div class="aviso mal" style="margin-top:12px">La tienda no la aceptó: ${esc(o.error || "revise los datos")}<button class="grande sec" data-a="descartar:${o.id}">Descartar</button></div>` : `<div class="aviso" style="margin-top:12px">${o.estado === "E" ? "Registrada en la tienda ✓" : "Guardada en el teléfono. Se registrará en la tienda cuando haya internet."}</div>`}
+  <button class="grande wa" data-a="cot-wa">💬 Enviar al cliente por WhatsApp</button>
+  ${ped ? `<div class="aviso">${ped.estado === "E" ? "Pedido solicitado ✓. El dueño lo revisará y lo aprobará en la tienda." : "Pedido solicitado: se enviará con la cotización."}</div>`
+        : `<button class="grande" data-a="cot-pedido">Solicitar pedido (lo aprueba el dueño)</button>`}`;
+}
+
 function htmlHoja() {
+  if (S.hoja === "cliente") {
+    const q = S.bcli.trim().toLowerCase();
+    const res = q.length >= 2 ? (S.cat?.clientes || []).filter((c) => (c.nombre + " " + (c.telefono || "") + " " + (c.documento || "")).toLowerCase().includes(q)).slice(0, 20) : [];
+    return `<div class="fondo" data-a="cerrar-hoja"><div class="hoja"><div class="nombre">Cliente de la cotización</div>
+      <label>Buscar cliente</label><input id="bcli" type="search" placeholder="Nombre, teléfono o cédula" value="${esc(S.bcli)}">
+      ${res.map((c) => `<div class="tarjeta toque" style="margin:8px 0 0;padding:10px 12px" data-a="cot-cli:${c.id}"><div class="nombre" style="font-size:15.5px">${esc(c.nombre)}</div><div class="suave">${esc(c.telefono || "")}</div></div>`).join("")}
+      <label>O un cliente nuevo</label><input id="cnom" placeholder="Nombre" maxlength="150"><input id="ctel" inputmode="tel" placeholder="Teléfono" maxlength="30" style="margin-top:8px">
+      <button class="grande sec" data-a="cot-nuevo-cli">Usar este cliente nuevo</button></div></div>`;
+  }
   if (S.hoja === "ajustes") {
     const srv = Nativo.servidor();
     return `<div class="fondo" data-a="cerrar-hoja"><div class="hoja"><div class="nombre">Ajustes</div>
@@ -450,8 +527,43 @@ document.addEventListener("click", async (e) => {
     case "guardar-srv": { const v = Nativo.guardarServidor(document.getElementById("srv").value); S.mensaje = v ? "Dirección guardada: " + v : "Esa dirección no es válida."; S.hoja = null; break; }
     case "salir":
       if (pendientes().length) { S.hoja = null; S.mensaje = "Hay " + pendientes().length + " cobro(s) o visita(s) sin enviar. Envíelos con internet antes de cerrar sesión."; break; }
-      S.sesion = null; S.ruta = null; S.ops = []; S.duenio = null; guardar("cb_sesion", null); guardar("cb_ruta", null); guardar("cb_duenio", null); guardarOps(); S.hoja = null; S.vista = "ruta"; break;
+      S.sesion = null; S.ruta = null; S.ops = []; S.duenio = null; guardar("cb_sesion", null); guardar("cb_ruta", null); guardar("cb_duenio", null); guardar("cb_cat", null); guardar("cb_draft", null); S.cat = null; S.draft = null; guardarOps(); S.hoja = null; S.vista = "ruta"; break;
     case "ver-recibo": S.recibo = arg; S.vista = "recibo"; break;
+    case "cot-nueva": S.draft = S.draft || { cliente: null, lineas: [], notas: "" }; S.bprod = ""; S.vista = "cot-nueva"; S.mensaje = ""; break;
+    case "cot-cliente": S.hoja = "cliente"; S.bcli = ""; break;
+    case "cot-cli": { const c = (S.cat?.clientes || []).find((x) => x.id === arg); if (c) { S.draft.cliente = { id: c.id, nombre: c.nombre, telefono: c.telefono, documento: c.documento }; guardarBorrador(); } S.hoja = null; break; }
+    case "cot-nuevo-cli": {
+      const nom = (document.getElementById("cnom")?.value || "").trim(), tel = (document.getElementById("ctel")?.value || "").trim();
+      if (nom.length < 2) { S.mensaje = "Escriba el nombre del cliente."; S.hoja = null; break; }
+      S.draft.cliente = { id: null, nombre: nom, telefono: tel || null, documento: null }; guardarBorrador(); S.hoja = null; break;
+    }
+    case "cot-add": {
+      const p = (S.cat?.productos || []).find((x) => x.id === arg); if (!p) break;
+      const l = S.draft.lineas.find((x) => x.presentacionId === p.id);
+      if (l) l.cantidad += 1; else S.draft.lineas.push({ presentacionId: p.id, nombre: p.nombre, precio: p.precio, incluyeItbis: p.incluyeItbis, tasaItbis: p.tasaItbis, cantidad: 1 });
+      S.bprod = ""; guardarBorrador(); break;
+    }
+    case "cot-mas": S.draft.lineas[+arg].cantidad += 1; guardarBorrador(); break;
+    case "cot-menos": { const l = S.draft.lineas[+arg]; if (l.cantidad > 1) l.cantidad -= 1; guardarBorrador(); break; }
+    case "cot-quitar": S.draft.lineas.splice(+arg, 1); guardarBorrador(); break;
+    case "cot-descartar": S.draft = null; guardarBorrador(); S.vista = "cotizar"; break;
+    case "cot-guardar": {
+      const d = S.draft; if (!d || !d.cliente || !d.lineas.length) break;
+      const op = {
+        id: uuid(), tipo: "COTIZACION", hechaEn: new Date().toISOString(), clienteId: d.cliente.id, clienteNombre: d.cliente.nombre, clienteTelefono: d.cliente.telefono || null,
+        clienteDocumento: d.cliente.documento || null, notas: (d.notas || "").trim() || null, lineas: d.lineas.map((l) => ({ ...l })), estado: "P",
+      };
+      S.ops.push(op); guardarOps(); S.draft = null; guardarBorrador(); S.cotVer = op.id; S.vista = "cot-det"; S.mensaje = ""; pintar(); window.scrollTo(0, 0); sincronizar(false); return;
+    }
+    case "cot-ver": S.cotVer = arg; S.vista = "cot-det"; S.mensaje = ""; break;
+    case "cot-wa": {
+      const o = S.ops.find((x) => x.id === S.cotVer); if (!o) break;
+      const tel = telWa(o.clienteTelefono); Nativo.abrir(tel ? `https://wa.me/${tel}?text=${encodeURIComponent(textoCot(o))}` : `https://wa.me/?text=${encodeURIComponent(textoCot(o))}`); return;
+    }
+    case "cot-pedido": {
+      const o = S.ops.find((x) => x.id === S.cotVer); if (!o || pedidoDe(o.id)) break;
+      S.ops.push({ id: uuid(), tipo: "PEDIDO", hechaEn: new Date().toISOString(), cotizacionId: o.id, estado: "P" }); guardarOps(); pintar(); sincronizar(false); return;
+    }
     case "listo": S.vista = "ruta"; S.plan = null; S.recibo = null; break;
     case "descartar": S.ops = S.ops.filter((o) => o.id !== arg); guardarOps(); break;
     case "recibo-wa": case "recibo-compartir": {
@@ -468,6 +580,10 @@ document.addEventListener("click", async (e) => {
 
 document.addEventListener("input", (e) => {
   if (e.target.id === "busca") { S.busca = e.target.value; const pos = e.target.selectionStart; pintar(); const n = document.getElementById("busca"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
+  else if (e.target.id === "bprod" || e.target.id === "bcli") {
+    const id = e.target.id; S[id] = e.target.value; const pos = e.target.selectionStart; pintar(); const n = document.getElementById(id); if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+  }
+  else if (e.target.id === "nota" && S.vista === "cot-nueva" && S.draft) { S.draft.notas = e.target.value; guardarBorrador(); }
   else if (e.target.id === "monto") { S.form.monto = e.target.value; const b = document.querySelector('[data-a="confirmar-cobro"]'); const f = filasVista().find((x) => x.planId === S.plan); if (b && f) { const c = centavos(S.form.monto); b.disabled = c <= 0 || c > centavos(f.saldo); b.textContent = "Registrar cobro " + (c > 0 ? dinero(aMonto(c)) : ""); } }
 });
 document.addEventListener("change", (e) => { if (["pfecha", "pmonto", "pprox"].includes(e.target.id)) { leerCampos(); pintar(); } });
@@ -477,7 +593,8 @@ function atras() {
   if (S.vista === "recibo") { S.vista = "ruta"; S.recibo = null; S.plan = null; }
   else if (S.vista === "cobrar" || S.vista === "visita") { S.vista = "detalle"; S.form = {}; }
   else if (S.vista === "detalle") { S.vista = "ruta"; S.plan = null; }
-  else if (S.vista === "hoy") S.vista = "ruta";
+  else if (S.vista === "hoy" || S.vista === "cotizar") S.vista = "ruta";
+  else if (S.vista === "cot-nueva" || S.vista === "cot-det") S.vista = "cotizar";
   else return false;
   pintar(); return true;
 }

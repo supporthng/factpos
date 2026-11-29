@@ -57,8 +57,9 @@ export async function rutasCentralCotizaciones(app: FastifyInstance) {
               c.cliente_correo AS "clienteCorreo", c.cliente_telefono AS "clienteTelefono", to_char(c.fecha,'YYYY-MM-DD') AS fecha, to_char(c.vence,'YYYY-MM-DD') AS vence,
               c.estado, c.notas, c.condiciones, c.subtotal::float, c.descuento::float, c.itbis::float, c.total::float,
               c.creado_en AS "creadoEn", c.enviada_en AS "enviadaEn", c.enviada_a AS "enviadaA", u.nombre AS "creadoPor",
-              c.pedido_id AS "pedidoId", 'PM-' || lpad(pc.numero::text, 5, '0') AS "pedidoNumero"
-         FROM cotizaciones c LEFT JOIN usuarios u ON u.id = c.creado_por LEFT JOIN pedidos_clientes pc ON pc.id = c.pedido_id WHERE c.empresa_id = $1 AND c.id = $2`, [empresaId, id])).rows[0];
+              c.pedido_id AS "pedidoId", 'PM-' || lpad(pc.numero::text, 5, '0') AS "pedidoNumero",
+              c.origen, c.pedido_solicitado_en AS "pedidoSolicitadoEn", us.nombre AS "pedidoSolicitadoPor", c.pedido_solicitud_nota AS "pedidoSolicitudNota"
+         FROM cotizaciones c LEFT JOIN usuarios u ON u.id = c.creado_por LEFT JOIN usuarios us ON us.id = c.pedido_solicitado_por LEFT JOIN pedidos_clientes pc ON pc.id = c.pedido_id WHERE c.empresa_id = $1 AND c.id = $2`, [empresaId, id])).rows[0];
     if (!c) throw new ErrorNegocio("No existe esa cotización", 404);
     c.lineas = (await pool.query(
       `SELECT presentacion_id AS "presentacionId", descripcion, cantidad::float, precio::float, incluye_itbis AS "incluyeItbis", tasa_itbis::float AS "tasaItbis",
@@ -71,7 +72,8 @@ export async function rutasCentralCotizaciones(app: FastifyInstance) {
     return (await pool.query(
       `SELECT c.id, c.numero, c.cliente_nombre AS "clienteNombre", c.cliente_correo AS "clienteCorreo", to_char(c.fecha,'YYYY-MM-DD') AS fecha,
               to_char(c.vence,'YYYY-MM-DD') AS vence, c.estado, c.total::float, c.enviada_en AS "enviadaEn",
-              (c.estado IN ('BORRADOR','ENVIADA') AND c.vence < CURRENT_DATE) AS vencida
+              (c.estado IN ('BORRADOR','ENVIADA') AND c.vence < CURRENT_DATE) AS vencida,
+              (c.pedido_solicitado_en IS NOT NULL AND c.pedido_id IS NULL) AS "pedidoPendiente", c.origen
          FROM cotizaciones c
         WHERE c.empresa_id = $1 AND ($2::text IS NULL OR c.estado = $2)
           AND ($3::text IS NULL OR c.cliente_nombre ILIKE '%' || $3 || '%' OR c.numero::text = $3)
