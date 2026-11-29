@@ -105,6 +105,7 @@ export const PERMISOS: { id: string; grupo: "Caja" | "Administración"; nombre: 
   { id: "admin.vender", grupo: "Administración", nombre: "Vender: armar la venta y enviarla a una caja para cobrar (vendedor: sin acceso a compras, precios ni reportes)" },
   { id: "admin.comisiones", grupo: "Administración", nombre: "Comisiones de vendedores: configurar porcentajes, ver y liquidar" },
   { id: "admin.cobranza", grupo: "Administración", nombre: "Cobranza: ruta de cobro, asignar cobradores y registrar gestiones" },
+  { id: "admin.apartados", grupo: "Administración", nombre: "Apartados: apartar mercancía, recibir abonos, completar o cancelar" },
   { id: "admin.lavado", grupo: "Administración", nombre: "Lavado de vehículos: recibir vehículos, órdenes de lavado, lavadores y sus comisiones" },
   { id: "admin.salon", grupo: "Administración", nombre: "Salón y barbería: citas, turnos, servicios, estilistas y sus comisiones" },
   { id: "admin.servicio", grupo: "Administración", nombre: "Servicio técnico: órdenes de servicio y garantías" },
@@ -137,6 +138,7 @@ export function permisoDeRuta(metodo: string, ruta: string): string | null {
   if (/^\/central\/impuestos(\/|$)/.test(ruta) && escribe) return "admin.fiscal"; // la planilla de impuestos se edita en Fiscal; leerla basta con sesión
   if (/^\/central\/cierres(\/|$)/.test(ruta)) return "admin.cierres"; // también leer: muestra el cuadre de todos los cajeros
   if (/^\/central\/estadisticas(\/|$)/.test(ruta)) return "admin.reportes"; // las estadísticas muestran ventas y márgenes de todo el negocio
+  if (/^\/central\/apartados(\/|$)/.test(ruta)) return "admin.apartados"; // también leer: muestra lo abonado por cada cliente
   if (!escribe) return null;
   if (/^\/central\/traspasos\/[^/]+\/recibir$/.test(ruta)) return "admin.recibir";
   const mapa: [RegExp, string][] = [

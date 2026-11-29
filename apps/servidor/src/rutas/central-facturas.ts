@@ -311,6 +311,8 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
     soloSucursal();
     const b = z.object({
       cajaId: uuid, clienteId: uuid.optional(), items: ItemsSchema, notas: z.string().trim().max(300).optional(),
+      /** Mueblería: la venta nace de un apartado. Lo ya abonado entra como pago previo; los productos son los del apartado. */
+      apartadoId: uuid.optional(),
       motivoDescuento: z.string().trim().max(200).optional(), motivoPrecio: z.string().trim().max(200).optional(),
       financiamiento: FinanciamientoSchema.optional(),
       /** Farmacias: la receta se pide en el mostrador y viaja con la venta; la caja solo cobra */
@@ -318,9 +320,25 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
     }).parse(req.body);
     const ctx = await cajaPermitida(req, b.cajaId);
     await exigirLicenciaParaVender();
+    // Apartado: el cliente y los productos son los del apartado (las series sí se anotan ahora)
+    let pagoPrevio = "0";
+    if (b.apartadoId) {
+      const ap = (await pool.query<{ cliente_id: string; items: { presentacionId: string; cantidad: string }[]; pagado: string; numero: string }>(
+        "SELECT cliente_id, items, pagado::text, numero::text FROM apartados WHERE id = $1 AND empresa_id = $2 AND sucursal_id = $3 AND estado = 'ACTIVO' AND venta_por_cobrar_id IS NULL",
+        [b.apartadoId, empresaDe(req), ctx.sucursalId])).rows[0];
+      if (!ap) throw new ErrorNegocio("Ese apartado ya no está activo, ya va a caja, o es de otra sucursal", 409);
+      b.clienteId = ap.cliente_id;
+      const series = new Map(b.items.map((i) => [i.presentacionId, i.series]));
+      b.items = ap.items.map((i) => ({ presentacionId: i.presentacionId, cantidad: i.cantidad, ...(series.get(i.presentacionId)?.length ? { series: series.get(i.presentacionId) } : {}) }));
+      pagoPrevio = ap.pagado;
+      b.notas = `Apartado APA-${ap.numero.padStart(4, "0")}${b.notas ? ` · ${b.notas}` : ""}`.slice(0, 300);
+    }
     await exigirPermisosItems(req, b.cajaId, b.items, b.motivoDescuento, b.motivoPrecio);
     await exigirSeriesPresentes(pool, b.items);
-    const q = resumen(await cotizar(pool, ctx, { clienteId: b.clienteId, items: b.items }, false)); // valida precios, existencia y cliente
+    const q = resumen(await cotizar(pool, ctx, { clienteId: b.clienteId, items: b.items, ...(b.apartadoId ? { excluirApartado: b.apartadoId } : {}) }, false)); // valida precios, existencia y cliente
+    if (b.apartadoId && new Decimal(pagoPrevio).gt((q as { total: string }).total)) {
+      throw new ErrorNegocio(`Lo abonado en el apartado (RD$ ${new Decimal(pagoPrevio).toFixed(2)}) es mayor que el total de hoy (RD$ ${(q as { total: string }).total}): revise los precios antes de completarlo.`);
+    }
     if (!b.receta) {
       const pids = (await pool.query<{ p: string }>("SELECT producto_id AS p FROM presentaciones WHERE id = ANY($1::uuid[])", [b.items.map((i) => i.presentacionId)])).rows.map((r) => r.p);
       const conReceta = await productosConReceta(pool, ctx.empresaId, pids);
@@ -330,6 +348,7 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
     // Venta a plazos: plan, inicial y garante. Si el cliente no cumple, solo un supervisor con «Vender a crédito» la puede enviar.
     let fin: { planId: string; inicial: string; primera: string | null; garante: { nombre: string; documento: string; telefono: string | null } | null; excepciones: string[]; motivo: string | null; por: string | null } | null = null;
     if (b.financiamiento) {
+      if (new Decimal(pagoPrevio).gt(b.financiamiento.inicial)) throw new ErrorNegocio(`La inicial no puede ser menor que lo ya abonado en el apartado (RD$ ${new Decimal(pagoPrevio).toFixed(2)}).`);
       const ev = await evaluarFinanciamiento(pool, { empresaId: empresaDe(req), clienteId: b.clienteId, total: (q as { total: string }).total, f: b.financiamiento });
       let motivo: string | null = null, por: string | null = null;
       if (ev.excepciones.length) {
@@ -345,10 +364,11 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       await c.query("SELECT pg_advisory_xact_lock(hashtext('por_cobrar:' || $1))", [ctx.sucursalId]);
       const r = await c.query<{ numero: string }>(
         `INSERT INTO ventas_por_cobrar (id, sucursal_id, numero, caja_id, cliente_id, items, total, notas, motivo_descuento, motivo_precio, creada_por,
-                                        plan_id, inicial, primera_cuota, garante_nombre, garante_documento, garante_telefono, excepciones, excepcion_motivo, excepcion_por, receta)
-         VALUES ($1,$2,(SELECT COALESCE(MAX(numero),0)+1 FROM ventas_por_cobrar WHERE sucursal_id = $2),$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb) RETURNING numero::text`,
+                                        plan_id, inicial, primera_cuota, garante_nombre, garante_documento, garante_telefono, excepciones, excepcion_motivo, excepcion_por, receta, apartado_id, pago_previo)
+         VALUES ($1,$2,(SELECT COALESCE(MAX(numero),0)+1 FROM ventas_por_cobrar WHERE sucursal_id = $2),$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21,$22) RETURNING numero::text`,
         [id, ctx.sucursalId, b.cajaId, b.clienteId ?? null, JSON.stringify(b.items), (q as { total: string }).total, b.notas ?? null, b.motivoDescuento ?? null, b.motivoPrecio ?? null, usuarioDe(req),
-         fin?.planId ?? null, fin?.inicial ?? "0", fin?.primera ?? null, fin?.garante?.nombre ?? null, fin?.garante?.documento ?? null, fin?.garante?.telefono ?? null, fin?.excepciones ?? [], fin?.motivo ?? null, fin?.por ?? null, b.receta ? JSON.stringify(b.receta) : null]);
+         fin?.planId ?? null, fin?.inicial ?? "0", fin?.primera ?? null, fin?.garante?.nombre ?? null, fin?.garante?.documento ?? null, fin?.garante?.telefono ?? null, fin?.excepciones ?? [], fin?.motivo ?? null, fin?.por ?? null, b.receta ? JSON.stringify(b.receta) : null, b.apartadoId ?? null, pagoPrevio]);
+      if (b.apartadoId) await c.query("UPDATE apartados SET venta_por_cobrar_id = $2 WHERE id = $1 AND venta_por_cobrar_id IS NULL", [b.apartadoId, id]);
       return r.rows[0].numero;
     });
     rep.code(201);
@@ -397,6 +417,7 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
          AND ($5::boolean OR v.creada_por = $4)`,
       [id, empresaDe(req), permitidas, usuarioDe(req), tienePermiso(permisos(req), "admin.facturas")]);
     if (!r.rowCount) throw new ErrorNegocio("La venta no existe o ya no está pendiente", 404);
+    await pool.query("UPDATE apartados SET venta_por_cobrar_id = NULL WHERE venta_por_cobrar_id = $1 AND estado = 'ACTIVO'", [id]); // el apartado sigue activo
     return { ok: true };
   };
   for (const u of ["/central/por-cobrar/:id/anular", "/central/por-cobrar-todas/:id/anular"]) app.post(u, anularPorCobrar);

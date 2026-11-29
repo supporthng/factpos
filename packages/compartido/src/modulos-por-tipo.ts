@@ -12,6 +12,7 @@ export const SECCIONES_POR_TIPO: Readonly<Record<string, readonly TipoNegocio[]>
   cobranza: ["MUEBLERIA"],
   mora: ["MUEBLERIA"],
   entregas: ["MUEBLERIA"],
+  apartados: ["MUEBLERIA"],
   // Lo que se vende con número de serie y garantía (tiendas de electrónica, celulares, electrodomésticos)
   series: ["TIENDA", "MUEBLERIA"],
   servicio: ["TIENDA", "MUEBLERIA"],

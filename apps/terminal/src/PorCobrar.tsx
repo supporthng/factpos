@@ -8,7 +8,7 @@ import type { VentaRegistrada } from "./Ticket";
  * Ventas por cobrar: las que la oficina armó y envió a esta caja. El cajero elige comprobante y forma de pago y cobra;
  * el comprobante fiscal sale en este momento. Los precios y descuentos ya fueron autorizados al enviarla.
  */
-export interface PorCobrarResumen { id: string; numero: string; total: string; notas: string | null; creadaEn: string; cliente: string | null; vendedor: string | null; lineas: number; inicial?: string; aPlazos?: boolean }
+export interface PorCobrarResumen { id: string; numero: string; total: string; notas: string | null; creadaEn: string; cliente: string | null; vendedor: string | null; lineas: number; inicial?: string; aPlazos?: boolean; deApartado?: boolean }
 interface Detalle {
   id: string; numero: string; notas: string | null; total: string; subtotal: string; descuento: string; itbis: string;
   cliente: { id: string; nombre: string; tipoDocumento: string; documento: string | null } | null;
@@ -16,6 +16,8 @@ interface Detalle {
   /** Venta a plazos: la caja cobra solo la inicial; el resto queda a crédito con su plan de cuotas */
   plazos: { plan: string; cuotas: number; frecuencia: string; interesPct: string; inicial: string; financiado: string; interes: string; totalAPagar: string;
     garante: { nombre: string | null; documento: string | null; telefono: string | null } | null; excepciones: string[]; excepcionMotivo: string | null } | null;
+  /** Mueblería: la venta nace de un apartado; lo ya abonado ahí no se cobra otra vez */
+  apartado?: { codigo: string; pagado: string } | null;
 }
 const FORMAS = [["EFECTIVO", "Efectivo"], ["TARJETA", "Tarjeta"], ["TRANSFERENCIA", "Transferencia"], ["MIXTO", "Mixto"]] as const;
 type Forma = (typeof FORMAS)[number][0];
@@ -61,7 +63,9 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar }: {
   const abrirCobro = () => { setTipo("E32"); setForma("EFECTIVO"); setRecibido(""); setTarjeta(""); setRefTarjeta(""); setTransferencia(""); setRefTransf(""); setMsg(""); setCobrando(true); };
 
   // En una venta a plazos la caja cobra solo la inicial
-  const cobraC = detalle?.plazos ? cent(detalle.plazos.inicial) : cent(detalle?.total ?? "0");
+  // (si nació de un apartado, se descuenta lo que el cliente ya abonó allí)
+  const previoC = detalle?.apartado ? cent(detalle.apartado.pagado) : 0;
+  const cobraC = Math.max(0, (detalle?.plazos ? cent(detalle.plazos.inicial) : cent(detalle?.total ?? "0")) - previoC);
   const total = cobraC / 100;
   const totalC = cobraC;
   const falla = detalle && requiereDocumento(tipo) && ["E31", "B01", "B14", "B15", "B16"].includes(tipo) && !tieneDocumentoFiscal(detalle.cliente as never)
@@ -77,7 +81,9 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar }: {
   const cobrar = async () => {
     if (!detalle || falla || errorPago || trabajando) return;
     const pagos: Record<string, string>[] = [];
-    if (forma === "MIXTO") {
+    if (totalC === 0) {
+      // El apartado ya cubre todo lo que se cobra hoy: no entra dinero nuevo
+    } else if (forma === "MIXTO") {
       if (cent(tarjeta) > 0) pagos.push({ formaPago: "TARJETA", monto: dinero(cent(tarjeta)), ...(refTarjeta.trim() ? { referencia: refTarjeta.trim() } : {}) });
       if (cent(transferencia) > 0) pagos.push({ formaPago: "TRANSFERENCIA", monto: dinero(cent(transferencia)), ...(refTransf.trim() ? { referencia: refTransf.trim() } : {}) });
       if (efectivoC > 0) pagos.push({ formaPago: "EFECTIVO", monto: dinero(efectivoC), ...(recibido ? { recibido: dinero(cent(recibido)) } : {}) });
@@ -100,13 +106,14 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar }: {
     return (
       <Modal titulo={`Cobrar #${detalle.numero}`} onCerrar={() => setCobrando(false)}>
         <p><b>{detalle.cliente?.nombre ?? "Consumidor final"}</b>{detalle.cliente?.documento && <span className="suave"> · {detalle.cliente.documento}</span>}</p>
-        <p style={{ margin: "4px 0 10px" }}><span className="suave">{detalle.plazos ? "Inicial a cobrar" : "Total a cobrar"}</span><br /><b style={{ fontSize: "1.9em" }}>{rd(total)}</b></p>
+        <p style={{ margin: "4px 0 10px" }}><span className="suave">{detalle.apartado ? "Falta por cobrar" : detalle.plazos ? "Inicial a cobrar" : "Total a cobrar"}</span><br /><b style={{ fontSize: "1.9em" }}>{rd(total)}</b></p>
+        {detalle.apartado && <p className="suave" style={{ margin: "0 0 10px" }}>Apartado {detalle.apartado.codigo}: el cliente ya abonó {rd(detalle.apartado.pagado)}, que entra como pago de esta factura.{totalC === 0 ? " No hay nada más que cobrar: la factura se emite ahora." : ""}</p>}
         {detalle.plazos && <p className="suave" style={{ margin: "0 0 10px" }}>La factura es de {rd(detalle.total)}. Al cobrar la inicial, {rd(detalle.plazos.financiado)} quedan a crédito en {detalle.plazos.cuotas} cuotas.</p>}
         <SelectorComprobante tipo={tipo} onTipo={setTipo} permitirSin={permitirSin} compacto />
-        <div className="fila-acciones" style={{ marginTop: 8 }}>
+        {totalC > 0 && <div className="fila-acciones" style={{ marginTop: 8 }}>
           {FORMAS.map(([id, nombre]) => <button key={id} className={"boton" + (forma === id ? " primario" : "")} onClick={() => { setForma(id); setRecibido(""); setTarjeta(""); setTransferencia(""); }}>{nombre}</button>)}
-        </div>
-        {forma === "MIXTO" && (
+        </div>}
+        {totalC > 0 && forma === "MIXTO" && (
           <>
             <div className="fila-acciones" style={{ alignItems: "flex-end" }}>
               <label className="campo"><span>Tarjeta</span><input className="numero" inputMode="decimal" value={tarjeta} placeholder="0.00" onChange={(e) => setTarjeta(e.target.value.replace(/[^\d.]/g, ""))} /></label>
@@ -119,10 +126,10 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar }: {
             <p>Efectivo (lo que falta): <b>{rd(dinero(efectivoC))}</b></p>
           </>
         )}
-        {(forma === "EFECTIVO" || (forma === "MIXTO" && efectivoC > 0)) && (
+        {totalC > 0 && (forma === "EFECTIVO" || (forma === "MIXTO" && efectivoC > 0)) && (
           <label className="campo"><span>Efectivo recibido</span><input className="numero" inputMode="decimal" value={recibido} placeholder={rd(dinero(efectivoC))} onChange={(e) => setRecibido(e.target.value.replace(/[^\d.]/g, ""))} /></label>
         )}
-        {(forma === "TARJETA" || forma === "TRANSFERENCIA") && (
+        {totalC > 0 && (forma === "TARJETA" || forma === "TRANSFERENCIA") && (
           <label className="campo"><span>{forma === "TARJETA" ? "Voucher (opcional)" : "Referencia (opcional)"}</span><input value={refTarjeta} maxLength={60} onChange={(e) => setRefTarjeta(e.target.value)} /></label>
         )}
         {cambioC > 0 && <p>Devuelta: <b>{rd(dinero(cambioC))}</b></p>}
@@ -130,7 +137,7 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar }: {
         <div className="fila-acciones">
           <button className="boton" onClick={() => setCobrando(false)}>← Ver factura</button>
           <span className="flex" />
-          <button className="boton primario" disabled={!!falla || !!errorPago || trabajando} onClick={cobrar}>{trabajando ? "Cobrando…" : detalle.plazos ? `Cobrar inicial ${rd(total)}` : `Cobrar ${rd(total)}`}</button>
+          <button className="boton primario" disabled={!!falla || !!errorPago || trabajando} onClick={cobrar}>{trabajando ? "Cobrando…" : totalC === 0 ? "Facturar (ya está pagado)" : detalle.plazos ? `Cobrar inicial ${rd(total)}` : `Cobrar ${rd(total)}`}</button>
         </div>
       </Modal>
     );
@@ -145,7 +152,7 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar }: {
           <div className="pc-lista">
             {lista.map((p) => (
               <button key={p.id} className={"pc-fila" + (p.id === elegida ? " activa" : "")} onClick={() => setElegida(p.id)}>
-                <span><b>#{p.numero}</b> · {p.cliente ?? "Consumidor final"}{p.aPlazos && <span className="suave"> · a plazos</span>}</span>
+                <span><b>#{p.numero}</b> · {p.cliente ?? "Consumidor final"}{p.aPlazos && <span className="suave"> · a plazos</span>}{p.deApartado && <span className="suave"> · apartado</span>}</span>
                 <span className="suave">{p.vendedor ?? ""} · {hora(p.creadaEn)} · {p.lineas} {p.lineas === 1 ? "línea" : "líneas"}</span>
                 <b>{rd(p.total)}</b>
               </button>
