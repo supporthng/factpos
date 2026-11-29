@@ -38,7 +38,7 @@ export async function rutasCentralCobrador(app: FastifyInstance) {
   /** Mi ruta: los planes que me asignaron con cuotas vencidas, por vencer o con promesa para hoy */
   app.get("/central/cobrador/ruta", async (req) => {
     const q = z.object({ dias: z.coerce.number().int().min(0).max(30).default(3) }).parse(req.query);
-    const filas = await construirRutaCobranza(empresaDe(req), sucursalesDe(req), { dias: q.dias, cobradorId: usuarioDe(req) });
+    const filas = await construirRutaCobranza(empresaDe(req), sucursalesDe(req), { dias: q.dias, cobradorId: usuarioDe(req), ordenRuta: true });
     return { generadaEn: new Date().toISOString(), hoy: hoyRD(), filas };
   });
 
@@ -49,7 +49,9 @@ export async function rutasCentralCobrador(app: FastifyInstance) {
          FROM recibos_ingreso r JOIN sucursales s ON s.id = r.sucursal_id
         WHERE s.empresa_id = $1 AND r.usuario_id = $2 AND r.creado_en >= ($3::date + interval '4 hours') AND r.creado_en < ($3::date + interval '28 hours')
         GROUP BY r.forma_pago ORDER BY r.forma_pago`, [empresaDe(req), usuarioDe(req), hoyRD()]);
-    return { fecha: hoyRD(), formas: r.rows };
+    const e = await pool.query(
+      `SELECT COALESCE(SUM(monto), 0)::text AS t FROM cobranza_entregas WHERE empresa_id = $1 AND cobrador_id = $2 AND fecha = $3`, [empresaDe(req), usuarioDe(req), hoyRD()]);
+    return { fecha: hoyRD(), formas: r.rows, entregado: e.rows[0].t as string };
   });
 
   /**

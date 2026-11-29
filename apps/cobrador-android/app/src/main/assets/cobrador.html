@@ -237,7 +237,9 @@ function htmlRuta() {
   h += `<input type="search" id="busca" placeholder="Buscar cliente, dirección o teléfono" value="${esc(S.busca)}" style="margin-bottom:12px">`;
   h += `<div class="suave" style="margin:-4px 2px 10px;font-size:12.5px">Ruta bajada ${edad < 1 ? "hace un momento" : edad < 90 ? "hace " + edad + " min" : "el " + fechaCorta(S.ruta.generadaEn) + " " + horaCorta(S.ruta.generadaEn)}</div>`;
   if (!filas.length) return h + `<div class="vacio">No hay clientes por cobrar en su ruta. 🎉</div>`;
+  let rutaPrev;
   for (const f of filas) {
+    if (f.ruta !== rutaPrev) { rutaPrev = f.ruta; h += `<div class="suave" style="margin:14px 2px 6px;font-weight:600">${f.ruta ? "🧭 " + esc(f.ruta) : "Otras cuentas"}</div>`; }
     const etqs = [];
     if (f.cobradoHoy) etqs.push(`<span class="etq verde">Cobrado ${dinero(aMonto(f.cobradoHoy))}</span>`);
     else if (f.estado === "VENCIDO") etqs.push(`<span class="etq rojo">${f.diasAtraso} días de atraso</span>`);
@@ -245,7 +247,7 @@ function htmlRuta() {
     if (f.promesa) etqs.push(`<span class="etq ${f.promesa.incumplida ? "rojo" : "gris"}">${f.promesa.incumplida ? "Promesa incumplida" : "Promete " + fechaCorta(f.promesa.fecha)}</span>`);
     if (f.visitadoHoy && !f.cobradoHoy) etqs.push(`<span class="etq gris">Visitado</span>`);
     h += `<div class="tarjeta toque ${f.cobradoHoy && centavos(f.vencido) === 0 ? "hecha" : ""}" data-a="plan:${f.planId}">
-      <div class="fila2"><span class="nombre">${esc(f.cliente)}</span><span class="monto">${dinero(f.vencido !== "0.00" ? f.vencido : f.proxima?.pendiente || 0)}</span></div>
+      <div class="fila2"><span class="nombre">${f.orden ? f.orden + ". " : ""}${esc(f.cliente)}</span><span class="monto">${dinero(f.vencido !== "0.00" ? f.vencido : f.proxima?.pendiente || 0)}</span></div>
       <div class="suave">${esc(f.direccion || "Sin dirección")}</div><div style="margin-top:6px">${etqs.join("")}</div></div>`;
   }
   return h;

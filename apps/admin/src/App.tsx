@@ -40,6 +40,7 @@ import { Resumen } from "./paginas/Resumen";
 const RecibosIngreso = lazy(() => import("./paginas/RecibosIngreso").then((m) => ({ default: m.RecibosIngreso })));
 const Comisiones = lazy(() => import("./paginas/Comisiones").then((m) => ({ default: m.Comisiones })));
 const Cobranza = lazy(() => import("./paginas/Cobranza").then((m) => ({ default: m.Cobranza })));
+const RutasCobro = lazy(() => import("./paginas/RutasCobro").then((m) => ({ default: m.RutasCobro })));
 const ServicioTecnico = lazy(() => import("./paginas/ServicioTecnico").then((m) => ({ default: m.ServicioTecnico })));
 const Boutique = lazy(() => import("./paginas/Boutique").then((m) => ({ default: m.Boutique })));
 const Gomera = lazy(() => import("./paginas/Gomera").then((m) => ({ default: m.Gomera })));
@@ -124,6 +125,7 @@ const SECCIONES = [
   { id: "entregas", titulo: "Entregas", grupo: "Ventas", C: Entregas, i: "traspasos", p: ["admin.entregas"] },
   { id: "apartados", titulo: "Apartados", grupo: "Ventas", C: Apartados, i: "ticket", p: ["admin.apartados"] },
   { id: "cobranza", titulo: "Cobranza en ruta", grupo: "Finanzas", C: Cobranza, i: "cxc", p: ["admin.cobranza"] },
+  { id: "rutas-cobro", titulo: "Rutas de cobro", grupo: "Finanzas", C: RutasCobro, i: "cxc", p: ["admin.cobranza"] },
   { id: "atrasados", titulo: "Clientes atrasados", grupo: "Finanzas", C: ClientesAtrasados, i: "cxc", p: ["admin.cxc"] },
   { id: "mora", titulo: "Mora y recuperación", grupo: "Finanzas", C: MoraRecuperacion, i: "cxc", p: ["admin.cxc"] },
   { id: "recibos", titulo: "Recibos de ingreso", grupo: "Finanzas", C: RecibosIngreso, i: "cxc", p: ["admin.cxc"] },
