@@ -1128,7 +1128,7 @@ export async function ultimaVersion(): Promise<Publicada | null> {
       unaPc: (() => { const a = encontrada.rel.assets.find((x) => /^FactPOS-(?:MonoCaja|UnaPC)-Setup(-.*)?\.exe$/i.test(x.name)); return a ? { url: a.url, descarga: a.browser_download_url, nombre: a.name } : null; })(),
       // Instaladores por edición (FactPOS-Farmacia-Setup.exe…), por su slug en minúsculas: «farmacia», «auto-detailing»…
       ediciones: Object.fromEntries(encontrada.rel.assets.flatMap((x) => {
-        const m = x.name.match(/^FactPOS-(?!Caja-|UnaPC-|MonoCaja-|Setup)(.+)-Setup\.exe$/i);
+        const m = x.name.match(/^FactPOS-(?!Caja-|UnaPC-|MonoCaja-|Individual-|Setup)(.+)-Setup\.exe$/i);
         return m ? [[m[1].toLowerCase(), { url: x.url, descarga: x.browser_download_url, nombre: x.name }]] : [];
       })) as Record<string, { url: string; descarga: string; nombre: string }> } : null;
     cacheVersion = { v, t: Date.now() };
