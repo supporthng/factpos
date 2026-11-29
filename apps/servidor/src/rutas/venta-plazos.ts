@@ -124,7 +124,7 @@ export async function crearPlanDeVenta(c: Db, d: DatosPlan) {
 
 // ---------------------------------------------------------------------------------------- Recibos de ingreso
 export interface DatosRecibo {
-  sucursalId: string; tipo: "INICIAL" | "ABONO"; clienteId: string; ventaId?: string | null; monto: Decimal.Value; formaPago: string; referencia?: string | null;
+  sucursalId: string; tipo: "INICIAL" | "ABONO" | "APARTADO"; clienteId: string; ventaId?: string | null; monto: Decimal.Value; formaPago: string; referencia?: string | null;
   saldoAnterior: Decimal.Value; saldoNuevo: Decimal.Value; aplicaciones?: unknown[]; usuarioId: string; turnoId?: string | null;
 }
 
@@ -139,7 +139,7 @@ export async function emitirRecibo(c: Db, d: DatosRecibo) {
      new Decimal(d.saldoAnterior).toFixed(2), new Decimal(d.saldoNuevo).toFixed(2), JSON.stringify(d.aplicaciones ?? []), d.usuarioId, d.turnoId ?? null]);
   // Comisión del vendedor sobre lo que se aplicó a cada factura suya
   for (const a of (d.aplicaciones ?? []) as { ventaId?: string | null; aplicado?: string | number }[]) {
-    if (a.ventaId && a.aplicado) await devengarComision(c, { ventaId: a.ventaId, cobrado: a.aplicado, concepto: d.tipo });
+    if (a.ventaId && a.aplicado) await devengarComision(c, { ventaId: a.ventaId, cobrado: a.aplicado, concepto: d.tipo === "APARTADO" ? "CONTADO" : d.tipo });
   }
   const cod = (await c.query<{ codigo: string }>("SELECT codigo FROM sucursales WHERE id = $1", [d.sucursalId])).rows[0]?.codigo ?? "S";
   return { id, numero: r.rows[0].numero, codigo: `REC-${cod}-${r.rows[0].numero.padStart(6, "0")}` };

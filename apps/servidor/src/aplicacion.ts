@@ -77,6 +77,7 @@ import { rutasCentralGomera } from "./rutas/central-gomera.js";
 import { rutasCentralBoutique } from "./rutas/central-boutique.js";
 import { rutasComisiones } from "./rutas/comision.js";
 import { rutasCentralCobranza } from "./rutas/central-cobranza.js";
+import { rutasCentralApartados } from "./rutas/central-apartados.js";
 import { rutasCentralCobrador } from "./rutas/central-cobrador.js";
 import { rutasCentralImpuestos } from "./rutas/central-impuestos.js";
 import { rutasCentralClientes } from "./rutas/central-clientes.js";
@@ -350,6 +351,7 @@ export async function crearApp() {
     await app.register(rutasCentralBoutique);
     await app.register(rutasComisiones);
     await app.register(rutasCentralCobranza);
+    await app.register(rutasCentralApartados);
     await app.register(rutasCentralCobrador);
     await app.register(rutasCentralImpuestos);
     await app.register(rutasCentralClientes);

@@ -47,6 +47,7 @@ const Lavado = lazy(() => import("./paginas/Lavado").then((m) => ({ default: m.L
 const Salon = lazy(() => import("./paginas/Salon").then((m) => ({ default: m.Salon })));
 const ClientesAtrasados = lazy(() => import("./paginas/ClientesAtrasados").then((m) => ({ default: m.ClientesAtrasados })));
 const Entregas = lazy(() => import("./paginas/Entregas").then((m) => ({ default: m.Entregas })));
+const Apartados = lazy(() => import("./paginas/Apartados").then((m) => ({ default: m.Apartados })));
 const MoraRecuperacion = lazy(() => import("./paginas/MoraRecuperacion").then((m) => ({ default: m.MoraRecuperacion })));
 const Farmacia = lazy(() => import("./paginas/Farmacia").then((m) => ({ default: m.Farmacia })));
 const PlanesFinanciamiento = lazy(() => import("./paginas/PlanesFinanciamiento").then((m) => ({ default: m.PlanesFinanciamiento })));
@@ -121,6 +122,7 @@ const SECCIONES = [
   { id: "salon", titulo: "Citas y servicios", grupo: "Ventas", C: Salon, i: "ticket", p: ["admin.salon"] },
   { id: "servicio", titulo: "Servicio técnico", grupo: "Ventas", C: ServicioTecnico, i: "traspasos", p: ["admin.servicio"] },
   { id: "entregas", titulo: "Entregas", grupo: "Ventas", C: Entregas, i: "traspasos", p: ["admin.entregas"] },
+  { id: "apartados", titulo: "Apartados", grupo: "Ventas", C: Apartados, i: "ticket", p: ["admin.apartados"] },
   { id: "cobranza", titulo: "Cobranza en ruta", grupo: "Finanzas", C: Cobranza, i: "cxc", p: ["admin.cobranza"] },
   { id: "atrasados", titulo: "Clientes atrasados", grupo: "Finanzas", C: ClientesAtrasados, i: "cxc", p: ["admin.cxc"] },
   { id: "mora", titulo: "Mora y recuperación", grupo: "Finanzas", C: MoraRecuperacion, i: "cxc", p: ["admin.cxc"] },

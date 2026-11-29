@@ -75,13 +75,25 @@ type Carrito = Omit<CarritoBase, "items"> & { items: (CarritoBase["items"][numbe
 
 /** Horas que una venta por cobrar sin cobrar sigue apartando existencia (después se libera sola, aunque siga en la lista) */
 export const HORAS_APARTADO = 12;
-/** Unidades sueltas de un producto apartadas por ventas por cobrar pendientes de esa sucursal */
+/**
+ * Unidades sueltas de un producto apartadas en esa sucursal: por ventas por cobrar pendientes (12 horas) y por apartados activos de mueblería
+ * (hasta que se completen o cancelen). `excluir` es el id de la venta por cobrar o del apartado que se está cobrando o rehaciendo: el suyo no cuenta.
+ * Una venta por cobrar que nace de un apartado no suma otra vez: ya la cuenta el apartado.
+ */
 export async function apartadoDe(c: Pick<PoolClient, "query">, sucursalId: string, productoId: string, excluir?: string): Promise<Decimal> {
   const r = await c.query<{ n: string }>(
-    `SELECT COALESCE(SUM((it->>'cantidad')::numeric * pr.factor), 0)::text AS n
-       FROM ventas_por_cobrar v CROSS JOIN LATERAL jsonb_array_elements(v.items) it
-       JOIN presentaciones pr ON pr.id = (it->>'presentacionId')::uuid
-      WHERE v.sucursal_id = $1 AND v.estado = 'PENDIENTE' AND v.creada_en > now() - make_interval(hours => $4) AND pr.producto_id = $2 AND ($3::uuid IS NULL OR v.id <> $3::uuid)`,
+    `SELECT (
+        COALESCE((SELECT SUM((it->>'cantidad')::numeric * pr.factor)
+           FROM ventas_por_cobrar v CROSS JOIN LATERAL jsonb_array_elements(v.items) it
+           JOIN presentaciones pr ON pr.id = (it->>'presentacionId')::uuid
+          WHERE v.sucursal_id = $1 AND v.estado = 'PENDIENTE' AND v.apartado_id IS NULL AND v.creada_en > now() - make_interval(hours => $4) AND pr.producto_id = $2
+            AND ($3::uuid IS NULL OR v.id <> $3::uuid)), 0)
+      + COALESCE((SELECT SUM((it->>'cantidad')::numeric * pr.factor)
+           FROM apartados a CROSS JOIN LATERAL jsonb_array_elements(a.items) it
+           JOIN presentaciones pr ON pr.id = (it->>'presentacionId')::uuid
+          WHERE a.sucursal_id = $1 AND a.estado = 'ACTIVO' AND pr.producto_id = $2
+            AND ($3::uuid IS NULL OR (a.id <> $3::uuid AND a.venta_por_cobrar_id IS DISTINCT FROM $3::uuid))), 0)
+      )::text AS n`,
     [sucursalId, productoId, excluir ?? null, HORAS_APARTADO]);
   return new Decimal(r.rows[0]?.n ?? 0);
 }
