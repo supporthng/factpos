@@ -32,13 +32,22 @@ RequestExecutionLevel admin
   !define NOMBRE "FactPOS"
 !endif
 
-!define REGSERV "Software\Microsoft\Windows\CurrentVersion\Uninstall\FactPOS"
+; Producto APARTE (p. ej. FactPOS Mueblería: -DAPARTE=1 -DCARPETA="C:\FactPOS-Muebleria" -DREGNOMBRE="FactPOS Muebleria"): se instala en su propia
+; carpeta y aparece con su propio nombre en Programas y características. Sin estos define todo queda como siempre (C:\FactPOS).
+; Sigue usando el mismo servicio y las mismas tareas de Windows, así que no convive con un FactPOS estándar en la misma PC (se avisa al instalar).
+!ifndef CARPETA
+  !define CARPETA "C:\FactPOS"
+!endif
+!ifndef REGNOMBRE
+  !define REGNOMBRE "FactPOS"
+!endif
+!define REGSERV "Software\Microsoft\Windows\CurrentVersion\Uninstall\${REGNOMBRE}"
 !define REGCLI "Software\Microsoft\Windows\CurrentVersion\Uninstall\FactPOS Cliente"
 
 Name "${NOMBRE}"
 Caption "${NOMBRE} ${VERSION} · Instalación"
 OutFile "${SALIDA}"
-InstallDir "C:\FactPOS"
+InstallDir "${CARPETA}"
 BrandingText "${NOMBRE} ${VERSION}"
 ShowInstDetails show
 ShowUninstDetails show
@@ -167,6 +176,13 @@ Function .onInit
   StrCpy $PgInstalado "0"
   StrCpy $Accion "nuevo"
 
+!ifdef APARTE
+  ; El producto aparte comparte el servicio y las tareas de Windows con FactPOS estándar: no se instala sobre uno ya instalado
+  ${If} ${FileExists} "C:\FactPOS\apps\servidor\dist\index.js"
+    MessageBox MB_ICONSTOP "Esta computadora ya tiene FactPOS instalado en C:\FactPOS.$\r$\n$\r$\n${NOMBRE} se instala en una computadora aparte, o después de quitar el FactPOS estándar."
+    Quit
+  ${EndIf}
+!endif
   ; ---- ¿Ya hay FactPOS instalado en esta PC?
   ReadRegStr $ServLoc HKLM "${REGSERV}" "InstallLocation"
   ReadRegStr $ServVer HKLM "${REGSERV}" "DisplayVersion"
@@ -187,8 +203,8 @@ Function .onInit
   ${EndIf}
   ; Sin clave de registro (instalación muy antigua o dañada): se busca en las carpetas
   ${If} $ServLoc == ""
-  ${AndIf} ${FileExists} "C:\FactPOS\apps\servidor\dist\index.js"
-    StrCpy $ServLoc "C:\FactPOS"
+  ${AndIf} ${FileExists} "${CARPETA}\apps\servidor\dist\index.js"
+    StrCpy $ServLoc "${CARPETA}"
     StrCpy $ServVer "anterior"
   ${EndIf}
   ; La clave existe pero la carpeta ya no (la borraron a mano): no hay nada que administrar
@@ -942,7 +958,11 @@ Section "FactPOS" SecPrincipal
     WriteRegStr HKLM "$4" "DisplayName" "FactPOS Caja / Administración"
   ${Else}
     StrCpy $4 "${REGSERV}"
+!ifdef APARTE
+    WriteRegStr HKLM "$4" "DisplayName" "${NOMBRE}"
+!else
     WriteRegStr HKLM "$4" "DisplayName" "FactPOS"
+!endif
     WriteRegStr HKLM "$4" "FactPOSTipo" "$Tipo"
     WriteRegStr HKLM "$4" "FactPOSEmpresa" "$Empresa"
   ${EndIf}
