@@ -16,6 +16,54 @@ const uuid = z.string().uuid();
 const fechaZ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida");
 const hoyRD = () => new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
 
+/**
+ * La ruta de cobro: planes con cuotas vencidas o por vencer en los próximos días, con la última gestión y la promesa de pago.
+ * La usan la administración (todos los planes) y la app del cobrador (solo los suyos).
+ */
+export async function construirRutaCobranza(empresaId: string, permitidas: string[] | null, q: { dias: number; cobradorId?: string }) {
+  const ps = await pool.query(
+    `SELECT p.id, p.cliente_id, p.creado_en, p.mora_pct::text, p.dias_gracia, p.nombre, cl.nombre AS cliente, cl.telefono, cl.documento, cl.direccion,
+            p.garante_nombre, p.garante_telefono, v.numero_interno AS factura, a.cobrador_id, cu.nombre AS cobrador,
+            g.creada_en AS g_fecha, g.tipo AS g_tipo, g.resultado AS g_resultado, g.nota AS g_nota, to_char(g.promesa_fecha,'YYYY-MM-DD') AS promesa_fecha, g.promesa_monto::text,
+            to_char(g.proxima_fecha,'YYYY-MM-DD') AS proxima_fecha, gu.nombre AS g_por,
+            COALESCE((SELECT SUM(m.monto) FROM cxc_movimientos m WHERE m.cliente_id = p.cliente_id), 0)::text AS saldo
+       FROM cxc_planes p JOIN clientes cl ON cl.id = p.cliente_id LEFT JOIN ventas v ON v.id = p.venta_id
+       LEFT JOIN cobranza_asignaciones a ON a.plan_id = p.id LEFT JOIN usuarios cu ON cu.id = a.cobrador_id
+       LEFT JOIN LATERAL (SELECT * FROM cobranza_gestiones x WHERE x.plan_id = p.id ORDER BY x.creada_en DESC LIMIT 1) g ON TRUE
+       LEFT JOIN usuarios gu ON gu.id = g.usuario_id
+      WHERE p.empresa_id = $1 AND p.estado = 'ACTIVO'
+        AND ($2::uuid[] IS NULL OR v.sucursal_id IS NULL OR v.sucursal_id = ANY($2::uuid[]))
+        AND ($3::text IS NULL OR ($3 = 'SIN' AND a.cobrador_id IS NULL) OR a.cobrador_id::text = $3)`, [empresaId, permitidas, q.cobradorId ?? null]);
+  const hoy = hoyRD();
+  const limite = new Date(Date.parse(hoy) + q.dias * 86400e3).toISOString().slice(0, 10);
+  const filas = [];
+  for (const p of ps.rows) {
+    const cu = await pool.query(`SELECT numero, to_char(vence,'YYYY-MM-DD') AS vence, monto::text, mora_cobrada::text AS "moraCobrada" FROM cxc_cuotas WHERE plan_id = $1 ORDER BY numero`, [p.id]);
+    const pagado = new Decimal((await pool.query(
+      `SELECT COALESCE(-SUM(monto) FILTER (WHERE tipo = 'ABONO'), 0) + COALESCE(SUM(monto) FILTER (WHERE tipo = 'AJUSTE' AND notas LIKE 'Anulación del abono%'), 0) AS p
+         FROM cxc_movimientos WHERE cliente_id = $1 AND creado_en >= $2`, [p.cliente_id, p.creado_en])).rows[0].p);
+    const e = estadoCuotas(cu.rows, pagado, hoy, p.mora_pct, p.dias_gracia);
+    const vencidas = e.filter((x) => x.estado === "VENCIDA");
+    const proxima = e.find((x) => x.estado !== "PAGADA" && x.estado !== "VENCIDA");
+    const porVencer = proxima && proxima.vence <= limite ? proxima : null;
+    const promesaHoy = p.promesa_fecha === hoy;
+    if (!vencidas.length && !porVencer && !promesaHoy) continue;
+    const vencido = vencidas.reduce((a, x) => a.plus(x.pendiente), new Decimal(0));
+    const promesaIncumplida = !!p.promesa_fecha && p.promesa_fecha < hoy && vencidas.length > 0;
+    filas.push({
+      planId: p.id, clienteId: p.cliente_id, cliente: p.cliente, telefono: p.telefono, documento: p.documento, direccion: p.direccion, plan: p.nombre, factura: p.factura,
+      garante: p.garante_nombre, garanteTelefono: p.garante_telefono, saldo: p.saldo, cobradorId: p.cobrador_id, cobrador: p.cobrador,
+      estado: vencidas.length ? "VENCIDO" : "POR_VENCER", cuotasVencidas: vencidas.length, diasAtraso: vencidas.length ? Math.max(...vencidas.map((x) => x.diasAtraso)) : 0, vencido: vencido.toFixed(2),
+      proxima: proxima ? { numero: proxima.numero, vence: proxima.vence, pendiente: proxima.pendiente } : null,
+      ultimaGestion: p.g_fecha ? { fecha: p.g_fecha, tipo: p.g_tipo, resultado: p.g_resultado, nota: p.g_nota, por: p.g_por } : null,
+      promesa: p.promesa_fecha ? { fecha: p.promesa_fecha, monto: p.promesa_monto, incumplida: promesaIncumplida } : null, proximaGestion: p.proxima_fecha,
+    });
+  }
+  // Primero las promesas incumplidas, luego los más atrasados, luego lo que vence pronto
+  filas.sort((a, b) => Number(b.promesa?.incumplida ?? false) - Number(a.promesa?.incumplida ?? false) || b.diasAtraso - a.diasAtraso || (a.proxima?.vence ?? "").localeCompare(b.proxima?.vence ?? ""));
+  return filas;
+}
+
 export async function rutasCentralCobranza(app: FastifyInstance) {
   const empresaDe = (req: { headers: Record<string, unknown> }) => uuid.parse(req.headers["x-empresa-id"]);
   const usuarioDe = (req: { headers: Record<string, unknown> }) => uuid.parse(req.headers["x-usuario-id"]);
@@ -30,50 +78,8 @@ export async function rutasCentralCobranza(app: FastifyInstance) {
 
   /** La ruta: planes con cuotas vencidas o por vencer en los próximos días, con la última gestión y la promesa de pago */
   app.get("/central/cobranza/ruta", async (req) => {
-    const empresaId = empresaDe(req);
-    const permitidas = sucursalesDe(req);
     const q = z.object({ dias: z.coerce.number().int().min(0).max(30).default(3), cobradorId: z.union([uuid, z.literal("SIN")]).optional() }).parse(req.query);
-    const ps = await pool.query(
-      `SELECT p.id, p.cliente_id, p.creado_en, p.mora_pct::text, p.dias_gracia, p.nombre, cl.nombre AS cliente, cl.telefono, cl.documento, cl.direccion,
-              p.garante_nombre, p.garante_telefono, v.numero_interno AS factura, a.cobrador_id, cu.nombre AS cobrador,
-              g.creada_en AS g_fecha, g.tipo AS g_tipo, g.resultado AS g_resultado, g.nota AS g_nota, to_char(g.promesa_fecha,'YYYY-MM-DD') AS promesa_fecha, g.promesa_monto::text,
-              to_char(g.proxima_fecha,'YYYY-MM-DD') AS proxima_fecha, gu.nombre AS g_por,
-              COALESCE((SELECT SUM(m.monto) FROM cxc_movimientos m WHERE m.cliente_id = p.cliente_id), 0)::text AS saldo
-         FROM cxc_planes p JOIN clientes cl ON cl.id = p.cliente_id LEFT JOIN ventas v ON v.id = p.venta_id
-         LEFT JOIN cobranza_asignaciones a ON a.plan_id = p.id LEFT JOIN usuarios cu ON cu.id = a.cobrador_id
-         LEFT JOIN LATERAL (SELECT * FROM cobranza_gestiones x WHERE x.plan_id = p.id ORDER BY x.creada_en DESC LIMIT 1) g ON TRUE
-         LEFT JOIN usuarios gu ON gu.id = g.usuario_id
-        WHERE p.empresa_id = $1 AND p.estado = 'ACTIVO'
-          AND ($2::uuid[] IS NULL OR v.sucursal_id IS NULL OR v.sucursal_id = ANY($2::uuid[]))
-          AND ($3::text IS NULL OR ($3 = 'SIN' AND a.cobrador_id IS NULL) OR a.cobrador_id::text = $3)`, [empresaId, permitidas, q.cobradorId ?? null]);
-    const hoy = hoyRD();
-    const limite = new Date(Date.parse(hoy) + q.dias * 86400e3).toISOString().slice(0, 10);
-    const filas = [];
-    for (const p of ps.rows) {
-      const cu = await pool.query(`SELECT numero, to_char(vence,'YYYY-MM-DD') AS vence, monto::text, mora_cobrada::text AS "moraCobrada" FROM cxc_cuotas WHERE plan_id = $1 ORDER BY numero`, [p.id]);
-      const pagado = new Decimal((await pool.query(
-        `SELECT COALESCE(-SUM(monto) FILTER (WHERE tipo = 'ABONO'), 0) + COALESCE(SUM(monto) FILTER (WHERE tipo = 'AJUSTE' AND notas LIKE 'Anulación del abono%'), 0) AS p
-           FROM cxc_movimientos WHERE cliente_id = $1 AND creado_en >= $2`, [p.cliente_id, p.creado_en])).rows[0].p);
-      const e = estadoCuotas(cu.rows, pagado, hoy, p.mora_pct, p.dias_gracia);
-      const vencidas = e.filter((x) => x.estado === "VENCIDA");
-      const proxima = e.find((x) => x.estado !== "PAGADA" && x.estado !== "VENCIDA");
-      const porVencer = proxima && proxima.vence <= limite ? proxima : null;
-      const promesaHoy = p.promesa_fecha === hoy;
-      if (!vencidas.length && !porVencer && !promesaHoy) continue;
-      const vencido = vencidas.reduce((a, x) => a.plus(x.pendiente), new Decimal(0));
-      const promesaIncumplida = !!p.promesa_fecha && p.promesa_fecha < hoy && vencidas.length > 0;
-      filas.push({
-        planId: p.id, clienteId: p.cliente_id, cliente: p.cliente, telefono: p.telefono, documento: p.documento, direccion: p.direccion, plan: p.nombre, factura: p.factura,
-        garante: p.garante_nombre, garanteTelefono: p.garante_telefono, saldo: p.saldo, cobradorId: p.cobrador_id, cobrador: p.cobrador,
-        estado: vencidas.length ? "VENCIDO" : "POR_VENCER", cuotasVencidas: vencidas.length, diasAtraso: vencidas.length ? Math.max(...vencidas.map((x) => x.diasAtraso)) : 0, vencido: vencido.toFixed(2),
-        proxima: proxima ? { numero: proxima.numero, vence: proxima.vence, pendiente: proxima.pendiente } : null,
-        ultimaGestion: p.g_fecha ? { fecha: p.g_fecha, tipo: p.g_tipo, resultado: p.g_resultado, nota: p.g_nota, por: p.g_por } : null,
-        promesa: p.promesa_fecha ? { fecha: p.promesa_fecha, monto: p.promesa_monto, incumplida: promesaIncumplida } : null, proximaGestion: p.proxima_fecha,
-      });
-    }
-    // Primero las promesas incumplidas, luego los más atrasados, luego lo que vence pronto
-    filas.sort((a, b) => Number(b.promesa?.incumplida ?? false) - Number(a.promesa?.incumplida ?? false) || b.diasAtraso - a.diasAtraso || (a.proxima?.vence ?? "").localeCompare(b.proxima?.vence ?? ""));
-    return filas;
+    return construirRutaCobranza(empresaDe(req), sucursalesDe(req), q);
   });
 
   app.put("/central/cobranza/asignacion", async (req) => {
