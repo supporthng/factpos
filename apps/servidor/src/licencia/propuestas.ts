@@ -3,6 +3,7 @@ import { z } from "zod";
 import { uuidv7 } from "@factpos/compartido";
 import { pool, ErrorNegocio } from "../db.js";
 import { documento } from "./sitio-web.js";
+import { desgloseOnetech, type Inversion } from "./precios-onetech.js";
 import { BASE_COMUN, PASOS, PROPUESTAS, propuestaPorId, propuestaPorSlug, type PropuestaTipo, type TarjetaProp } from "./propuestas-contenido.js";
 
 /**
@@ -40,7 +41,8 @@ export async function rutasPropuestas(app: FastifyInstance) {
     const c = (await pool.query<{ nombre: string | null }>("SELECT contacto_nombre AS nombre FROM portal_config WHERE id = 1")).rows[0];
     const lista = (await pool.query(
       `SELECT id, edicion, nombre, telefono, correo, nota, creada_en AS "creadaEn", enviada_en AS "enviadaEn", visitas,
-              primera_visita AS "primeraVisita", ultima_visita AS "ultimaVisita", contactos, ultimo_contacto AS "ultimoContacto", mensaje
+              primera_visita AS "primeraVisita", ultima_visita AS "ultimaVisita", contactos, ultimo_contacto AS "ultimoContacto", mensaje,
+              (inversion->>'total')::float AS "inversionTotal", inversion->>'periodo' AS "inversionPeriodo"
          FROM portal_propuestas ORDER BY creada_en DESC LIMIT 200`)).rows;
     const contacto = c?.nombre || "nuestro equipo";
     return {
@@ -59,16 +61,22 @@ export async function rutasPropuestas(app: FastifyInstance) {
       correo: z.string().trim().email("Correo inválido").max(120).nullable().optional().or(z.literal("")),
       nota: z.string().trim().max(300).nullable().optional(),
       mensaje: z.string().trim().min(10).max(2000),
+      // Opcional: incluir el desglose de la inversión (lo calcula Onetech y se guarda tal cual en la propuesta)
+      cotizacion: z.object({
+        nivel: z.enum(["basico", "pro", "empresarial"]), periodo: z.enum(["mensual", "anual", "unico"]),
+        sucursales: z.number().int().min(1).max(50), licencias: z.number().int().min(1).max(20),
+      }).nullable().optional(),
     }).parse(req.body);
     if (!propuestaPorId(b.edicion)) throw new ErrorNegocio("Tipo de propuesta no válido", 400);
     const tel = b.telefono ? telefono(b.telefono) : null;
     if (tel && (tel.length < 10 || tel.length > 15)) throw new ErrorNegocio("Número de WhatsApp inválido: escríbalo con código de país (ej. 18095551234)", 400);
+    const inversion = b.cotizacion ? await desgloseOnetech(b.edicion, b.cotizacion) : null;
     const id = uuidv7();
     const link = `${baseUrl(req.headers)}/propuesta?i=${id}`;
     const mensaje = b.mensaje.replaceAll("{nombre}", b.nombre).replaceAll("{link}", link) + (b.mensaje.includes("{link}") ? "" : `\n\n${link}`);
     await pool.query(
-      "INSERT INTO portal_propuestas (id, edicion, nombre, telefono, correo, nota, mensaje, creada_por) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-      [id, b.edicion, b.nombre, tel, b.correo || null, b.nota ?? null, mensaje, usuarioDe(req)]);
+      "INSERT INTO portal_propuestas (id, edicion, nombre, telefono, correo, nota, mensaje, creada_por, inversion) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)",
+      [id, b.edicion, b.nombre, tel, b.correo || null, b.nota ?? null, mensaje, usuarioDe(req), inversion ? JSON.stringify(inversion) : null]);
     return { id, link, mensaje, whatsapp: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(mensaje)}` : null };
   });
 
@@ -94,18 +102,20 @@ export async function rutasPropuestas(app: FastifyInstance) {
     const c = (await pool.query<{ w: string | null }>("SELECT contacto_whatsapp AS w FROM portal_config WHERE id = 1").catch(() => ({ rows: [] }))).rows[0];
     let tipo: PropuestaTipo | undefined;
     let para: string | null = null;
+    let inversion: Inversion | null = null;
     if (i) {
-      const f = (await pool.query<{ edicion: string; nombre: string }>("SELECT edicion, nombre FROM portal_propuestas WHERE id = $1", [i])).rows[0];
+      const f = (await pool.query<{ edicion: string; nombre: string; inversion: Inversion | null }>("SELECT edicion, nombre, inversion FROM portal_propuestas WHERE id = $1", [i])).rows[0];
       if (f) {
         tipo = propuestaPorId(f.edicion);
         para = f.nombre;
+        inversion = f.inversion;
         if (!BOT.test(String(req.headers["user-agent"] ?? ""))) {
           await pool.query("UPDATE portal_propuestas SET visitas = visitas + 1, primera_visita = COALESCE(primera_visita, now()), ultima_visita = now() WHERE id = $1", [i]).catch(() => {});
         }
       }
     } else if (e) tipo = propuestaPorSlug(e);
     const base = baseUrl(req.headers);
-    const html = tipo ? paginaPropuesta(tipo, para, i ?? null, !!c?.w) : paginaIndice();
+    const html = tipo ? paginaPropuesta(tipo, para, i ?? null, !!c?.w, inversion) : paginaIndice();
     return rep.type("text/html; charset=utf-8").header("cache-control", "no-store").send(html.replaceAll("__BASE__", base));
   });
 
@@ -130,7 +140,22 @@ export async function rutasPropuestas(app: FastifyInstance) {
 const tarjeta = (t: TarjetaProp) =>
   `<div class="tarj"><div class="ic">${t.i}</div><h3>${esc(t.t)}</h3><p>${esc(t.d)}</p>${t.l ? `<ul class="mini-l">${t.l.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`;
 
-function paginaPropuesta(p: PropuestaTipo, para: string | null, id: string | null, hayWhatsapp: boolean): string {
+const rd = (v: number) => `RD$ ${v.toLocaleString("es-DO")}`;
+/** «Su inversión»: cada línea del precio con su porqué, el ITBIS y el total. Es el desglose que calculó Onetech al crear la propuesta. */
+function seccionInversion(v: Inversion): string {
+  const nota = v.periodo === "Mensual" ? "al mes" : v.periodo === "Anual" ? "al año" : "en un solo pago";
+  return `<section id="inversion"><div class="cont"><div class="tit"><small>Su inversión</small><h2>Qué cuesta y por qué</h2>
+  <p>${esc(v.plan)} · ${v.licencias > 1 ? `${v.licencias} licencias (una por razón social)` : "1 licencia"} · ${v.sucursales} sucursal${v.sucursales > 1 ? "es" : ""} por licencia. Precios en pesos dominicanos.</p></div>
+  <div class="tarj" style="padding:0;overflow:hidden"><table style="width:100%;border-collapse:collapse;font-size:15px">
+    ${v.lineas.map((l) => `<tr><td style="padding:14px 16px;border-bottom:1px solid rgba(128,128,128,.25)"><b>${esc(l.concepto)}</b><div style="opacity:.75;font-size:13.5px;margin-top:4px">${esc(l.detalle)}</div></td><td style="padding:14px 16px;border-bottom:1px solid rgba(128,128,128,.25);text-align:right;white-space:nowrap;vertical-align:top">${l.monto === 0 ? "Incluida" : rd(l.monto)}</td></tr>`).join("")}
+    <tr><td style="padding:12px 16px;opacity:.8">Subtotal</td><td style="padding:12px 16px;text-align:right">${rd(v.subtotal)}</td></tr>
+    <tr><td style="padding:12px 16px;opacity:.8">ITBIS 18%</td><td style="padding:12px 16px;text-align:right">${rd(v.itbis)}</td></tr>
+    <tr><td style="padding:14px 16px;font-size:17px"><b>Total ${nota}</b></td><td style="padding:14px 16px;text-align:right;font-size:17px"><b>${rd(v.total)}</b></td></tr>
+  </table></div>
+  <p style="opacity:.7;font-size:13.5px;margin-top:10px">Precios vigentes al momento de esta propuesta, sin compromiso. Incluye actualizaciones y soporte.</p></div></section>`;
+}
+
+function paginaPropuesta(p: PropuestaTipo, para: string | null, id: string | null, hayWhatsapp: boolean, inversion: Inversion | null = null): string {
   const q = id ? `?i=${id}` : `?e=${p.slug}`;
   const contactar = hayWhatsapp ? `<a class="btn p" href="/propuesta/contactar${q}">Hablar con nosotros</a>` : "";
   const areas = p.areas.map((a, n) =>
@@ -145,8 +170,9 @@ function paginaPropuesta(p: PropuestaTipo, para: string | null, id: string | nul
 </div></div>
 <section><div class="cont"><div class="tit"><small>Para su negocio</small><h2>Problemas del día a día que resuelve</h2></div>
   <div class="rejilla">${p.retos.map((r) => `<div class="tarj"><h3>${esc(r.t)}</h3><p>${esc(r.d)}</p></div>`).join("")}</div></div></section>
-<div class="indice"><div class="cont">${p.areas.map((a, n) => `<a href="#a${n}">${esc(a.nombre)}</a>`).join("")}<a href="#incluye">Incluido en todo FactPOS</a></div></div>
+<div class="indice"><div class="cont">${p.areas.map((a, n) => `<a href="#a${n}">${esc(a.nombre)}</a>`).join("")}${inversion ? '<a href="#inversion">Su inversión</a>' : ""}<a href="#incluye">Incluido en todo FactPOS</a></div></div>
 ${areas}
+${inversion ? seccionInversion(inversion) : ""}
 <section class="area" id="incluye"><div class="cont"><div class="tit"><small>Incluido en todo FactPOS</small><h2>Lo que trae cualquier edición</h2><p>La base común del sistema, sin costo aparte.</p></div>
   <div class="rejilla">${BASE_COMUN.map(tarjeta).join("")}</div></div></section>
 <section id="empezar"><div class="cont"><div class="tit"><small>Cómo empezamos</small><h2>De la propuesta a vender en su negocio</h2></div>
