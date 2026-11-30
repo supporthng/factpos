@@ -850,6 +850,7 @@ interface TipoPropuesta { id: string; slug: string; nombre: string; para: string
 interface PropuestaFila {
   id: string; edicion: string; nombre: string; telefono: string | null; correo: string | null; nota: string | null; creadaEn: string; enviadaEn: string | null;
   visitas: number; primeraVisita: string | null; ultimaVisita: string | null; contactos: number; ultimoContacto: string | null; mensaje: string | null;
+  inversionTotal: number | null; inversionPeriodo: string | null;
 }
 function Propuestas() {
   const { datos, error, recargar } = useDatos<{ base: string; tipos: TipoPropuesta[]; lista: PropuestaFila[] }>("/central/portal/propuestas");
@@ -861,6 +862,11 @@ function Propuestas() {
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" } | null>(null);
   const [trabajando, setTrabajando] = useState(false);
+  const [cotizar, setCotizar] = useState(false);
+  const [nivel, setNivel] = useState("basico");
+  const [periodo, setPeriodo] = useState("anual");
+  const [sucursales, setSucursales] = useState("1");
+  const [licencias, setLicencias] = useState("1");
   const [enlace, setEnlace] = useState<{ link: string; whatsapp: string | null } | null>(null);
   const tipo = datos?.tipos.find((t) => t.id === tipoId);
   const texto = mensaje ?? tipo?.plantilla ?? "";
@@ -871,7 +877,8 @@ function Propuestas() {
     setTrabajando(true); setMsg(null); setEnlace(null);
     try {
       const r = await api<{ id: string; link: string; whatsapp: string | null }>("/central/portal/propuestas", {
-        cuerpo: { edicion: tipoId, nombre, telefono: telValido ? tel : null, correo: correo || null, nota: nota || null, mensaje: texto },
+        cuerpo: { edicion: tipoId, nombre, telefono: telValido ? tel : null, correo: correo || null, nota: nota || null, mensaje: texto,
+          cotizacion: cotizar ? { nivel, periodo, sucursales: Number(sucursales) || 1, licencias: Number(licencias) || 1 } : null },
       });
       setEnlace({ link: r.link, whatsapp: r.whatsapp });
       if (r.whatsapp) {
@@ -921,6 +928,18 @@ function Propuestas() {
           <label className="campo"><span>Correo <em className="suave">(opcional)</em></span><input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="contacto@negocio.com" /></label>
           <label className="campo"><span>Nota interna <em className="suave">(opcional)</em></span><input value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Lo conocí en la feria" /></label>
         </div>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "12px 0 8px" }}>
+          <input type="checkbox" checked={cotizar} onChange={(e) => setCotizar(e.target.checked)} />
+          <span>Incluir su inversión: precio desglosado con el porqué de cada línea (precios de Onetech)</span>
+        </label>
+        {cotizar && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 12, marginBottom: 8 }}>
+            <label className="campo"><span>Nivel</span><select value={nivel} onChange={(e) => setNivel(e.target.value)}><option value="basico">Básico (1 caja por sucursal)</option><option value="pro">Pro (hasta 3 cajas)</option><option value="empresarial">Empresarial (cajas sin límite)</option></select></label>
+            <label className="campo"><span>Pago</span><select value={periodo} onChange={(e) => setPeriodo(e.target.value)}><option value="mensual">Mensual</option><option value="anual">Anual</option><option value="unico">Pago único</option></select></label>
+            <label className="campo"><span>Sucursales por licencia</span><input inputMode="numeric" value={sucursales} onChange={(e) => setSucursales(e.target.value.replace(/\D/g, ""))} /></label>
+            <label className="campo"><span>Licencias (una por razón social)</span><input inputMode="numeric" value={licencias} onChange={(e) => setLicencias(e.target.value.replace(/\D/g, ""))} /></label>
+          </div>
+        )}
         <label className="campo"><span>Mensaje <em className="suave">({"{nombre}"} y {"{link}"} se completan solos)</em></span>
           <textarea rows={10} value={texto} onChange={(e) => setMensaje(e.target.value)} style={{ width: "100%", fontFamily: "inherit" }} /></label>
         <div className="en-linea">
@@ -939,7 +958,7 @@ function Propuestas() {
             {(datos?.lista ?? []).map((p) => { const [t, c] = estado(p); return (
               <tr key={p.id}>
                 <td><b>{p.nombre}</b>{p.telefono && <div className="suave pequeno mono">{p.telefono}</div>}{p.correo && <div className="suave pequeno">{p.correo}</div>}{p.nota && <div className="suave pequeno">{p.nota}</div>}</td>
-                <td>{nombreTipo(p.edicion)}</td>
+                <td>{nombreTipo(p.edicion)}{p.inversionTotal != null && <div className="suave pequeno">{`RD$ ${p.inversionTotal.toLocaleString("es-DO")} ${p.inversionPeriodo === "Mensual" ? "al mes" : p.inversionPeriodo === "Anual" ? "al año" : "pago único"}`}</div>}</td>
                 <td><span className={"pastilla " + c}>{t}</span>{p.ultimaVisita && <div className="suave pequeno">Vista {hace(p.ultimaVisita)}</div>}</td>
                 <td className="der">{p.visitas}</td><td className="der">{p.contactos}</td>
                 <td className="suave pequeno">{hace(p.creadaEn)}</td>

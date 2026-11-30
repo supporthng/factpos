@@ -8,6 +8,30 @@ import { pool, ErrorNegocio } from "../db.js";
  * la licencia) se mantienen al día con ese precio y su límite de cajas. Si Onetech no responde se usa la última copia buena.
  */
 const URL_PRECIOS = () => process.env.ONETECH_PRECIOS_URL?.trim() || "https://www.onetechrd.com/api/precios";
+const URL_DESGLOSE = () => URL_PRECIOS().replace(/\/api\/precios\/?$/, "/api/desglose");
+
+/** Edición de la propuesta (portal) → edición de Onetech. Las que no están aquí todavía no tienen precio en Onetech. */
+const EDICION_ONETECH: Record<string, string> = { ESTANDAR: "base", FARMACIA: "farmacia", MUEBLERIA: "muebleria", BAR_RESTAURANTE: "bar-restaurante", AUTOLAVADO: "auto-detailing" };
+
+export interface LineaInversion { concepto: string; detalle: string; monto: number }
+export interface Inversion { producto: string; plan: string; periodo: string; lineas: LineaInversion[]; subtotal: number; itbis: number; total: number; totalUsd: number; licencias: number; sucursales: number }
+
+/** El desglose de precios de Onetech para una propuesta: cada línea con su monto y su porqué. */
+export async function desgloseOnetech(edicionPropuesta: string, p: { nivel: string; periodo: "mensual" | "anual" | "unico"; sucursales: number; licencias: number }): Promise<Inversion> {
+  const edicion = EDICION_ONETECH[edicionPropuesta];
+  if (!edicion) throw new ErrorNegocio("Esa edición todavía no tiene precio en Onetech: cree la propuesta sin cotización", 400);
+  const u = new URL(URL_DESGLOSE());
+  u.search = new URLSearchParams({ producto: "factpos", edicion, nivel: p.nivel, periodo: p.periodo, sucursales: String(p.sucursales), licencias: String(p.licencias) }).toString();
+  let r: Response;
+  try { r = await fetch(u, { signal: AbortSignal.timeout(10_000), headers: { Accept: "application/json" } }); }
+  catch (e) { throw new ErrorNegocio(`No se pudo consultar a Onetech: ${(e as Error).message}`, 502); }
+  if (!r.ok) throw new ErrorNegocio(`Onetech no pudo calcular el precio (${r.status})`, 502);
+  const d = z.object({
+    producto: z.string(), plan: z.string(), periodo: z.string(), subtotal: z.number(), itbis: z.number(), total: z.number(), totalUsd: z.number(),
+    lineas: z.array(z.object({ concepto: z.string(), detalle: z.string(), monto: z.number() })),
+  }).parse(await r.json());
+  return { ...d, licencias: p.licencias, sucursales: p.sucursales };
+}
 const VIGENCIA_MS = 6 * 3600e3;
 
 const Periodos = z.object({ mensual: z.number().nullable(), anual: z.number().nullable(), unico: z.number().nullable() });
