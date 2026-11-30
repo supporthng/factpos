@@ -15,7 +15,6 @@ import { PAGINA_FUNCIONES } from "./pagina-funciones.js";
 import { PAGINA_ECF } from "./pagina-ecf.js";
 import { PAGINA_DEMO } from "./pagina-demo.js";
 import { preciosOnetech, sincronizarPrecios } from "./precios-onetech.js";
-import { preciosOnetech, sincronizarPrecios } from "./precios-onetech.js";
 import { verificarSoftware } from "../fiscal/verificacion-software.js";
 import { firmarLicencia, leerLicencia, DIAS_AVISO, DIAS_GRACIA, type DatosLicencia } from "./nucleo.js";
 
