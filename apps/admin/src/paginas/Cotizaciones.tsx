@@ -7,13 +7,14 @@ import { Aviso, Encabezado, SelectorProducto, SelectorSucursal, useCatalogo, use
  * Cotizaciones: se preparan con los precios del nivel del cliente, se envían por correo
  * (o se imprimen / guardan como PDF) y luego se marcan aceptadas o rechazadas.
  */
-interface Fila { id: string; numero: number; clienteNombre: string; clienteCorreo: string | null; fecha: string; vence: string; estado: Estado; total: number; enviadaEn: string | null; vencida: boolean }
+interface Fila { id: string; numero: number; clienteNombre: string; clienteCorreo: string | null; fecha: string; vence: string; estado: Estado; total: number; enviadaEn: string | null; vencida: boolean; pedidoPendiente?: boolean; origen?: string }
 type Estado = "BORRADOR" | "ENVIADA" | "ACEPTADA" | "RECHAZADA";
 interface LineaC { presentacionId: string | null; descripcion: string; cantidad: number; precio: number; incluyeItbis: boolean; tasaItbis: number; descuento: number; total?: number; base?: number; itbis?: number }
 interface Detalle {
   id: string; numero: number; clienteId: string | null; clienteNombre: string; clienteDocumento: string | null; clienteCorreo: string | null; clienteTelefono: string | null;
   fecha: string; vence: string; estado: Estado; notas: string | null; condiciones: string | null; subtotal: number; descuento: number; itbis: number; total: number;
   enviadaEn: string | null; enviadaA: string[] | null; pedidoId: string | null; pedidoNumero: string | null; lineas: LineaC[];
+  origen?: string; pedidoSolicitadoEn?: string | null; pedidoSolicitadoPor?: string | null; pedidoSolicitudNota?: string | null;
 }
 interface ClienteB { id: string; nombre: string; documento: string | null; correo: string | null; telefono: string | null; nivel: number | null }
 
@@ -51,7 +52,7 @@ export function Cotizaciones() {
           {lista.datos?.map((c) => (
             <tr key={c.id}>
               <td className="mono">{codigo(c.numero)}</td>
-              <td>{c.clienteNombre}</td>
+              <td>{c.clienteNombre}{c.origen === "COBRADOR" && <span className="suave pequeno"> · del cobrador</span>}{c.pedidoPendiente && <span className="pastilla aviso" style={{ marginLeft: 6 }}>Pide pedido</span>}</td>
               <td>{fechaCorta(c.fecha)}</td>
               <td>{fechaCorta(c.vence)}{c.vencida && <span className="texto-alerta pequeno"> · vencida</span>}</td>
               <td><span className={`pastilla ${COLOR[c.estado]}`}>{ETIQUETA[c.estado]}</span></td>
@@ -191,6 +192,9 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
         {id && edita && <button className="boton" disabled={!valida} onClick={() => setCorreo({ para: cab.clienteCorreo, mensaje: "" })}>Enviar por correo</button>}
         {!bloqueada && <button className="boton primario" disabled={!valida || guardando} onClick={() => void guardar()}>{guardando ? "Guardando…" : "Guardar"}</button>}
       </Encabezado>
+      {det.datos?.pedidoSolicitadoEn && !det.datos.pedidoId && (
+        <div className="aviso">{det.datos.pedidoSolicitadoPor ?? "El vendedor"} pidió convertir esta cotización en pedido ({fechaCorta(det.datos.pedidoSolicitadoEn)}){det.datos.pedidoSolicitudNota ? `: ${det.datos.pedidoSolicitudNota}` : ""}. Revise los precios y use «Convertir en pedido» para aprobarla.</div>
+      )}
       <Aviso texto={msg} />
       {ok && <p className="texto-ok">{ok}</p>}
 
