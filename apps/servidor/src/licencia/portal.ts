@@ -14,6 +14,7 @@ import { PAGINA_WEB } from "./pagina-web.js";
 import { PAGINA_FUNCIONES } from "./pagina-funciones.js";
 import { PAGINA_ECF } from "./pagina-ecf.js";
 import { PAGINA_DEMO } from "./pagina-demo.js";
+import { preciosOnetech, sincronizarPrecios } from "./precios-onetech.js";
 import { verificarSoftware } from "../fiscal/verificacion-software.js";
 import { firmarLicencia, leerLicencia, DIAS_AVISO, DIAS_GRACIA, type DatosLicencia } from "./nucleo.js";
 
@@ -258,7 +259,10 @@ export async function rutasPortal(app: FastifyInstance) {
     });
     const comprobantes = (await pool.query(
       `SELECT nombre, max_mes AS "maxMes", precio_usd::float AS "precioUsd" FROM portal_ecf_planes WHERE activo ORDER BY orden, max_mes`)).rows;
+    // Onetech es la matriz de precios: la tabla de ediciones y niveles viene de ahí (con respaldo local si no responde)
+    const onetech = await preciosOnetech().catch(() => null);
     return { descuentoAnual: d, tasa: cfg?.tasa ? Number(cfg.tasa) : null, planes, comprobantes,
+      onetech: onetech ? { sincronizadoEn: onetech.sincronizadoEn, tasa: onetech.datos.tasa, ediciones: onetech.datos.productos.factpos.ediciones } : null,
       contacto: { nombre: cfg?.n ?? null, whatsapp: cfg?.w ?? null, correo: cfg?.c ?? null, telefono: cfg?.t ?? null } };
   });
 
@@ -367,6 +371,8 @@ export async function rutasPortal(app: FastifyInstance) {
     // Edición de Onetech → edición de FactPOS; el nivel (basico, pro, empresarial) → plan «nivel-…» del portal
     const EDICION: Record<string, string | null> = { base: null, farmacia: "FARMACIA", muebleria: "MUEBLERIA", "bar-restaurante": "BAR_RESTAURANTE", "auto-detailing": "AUTOLAVADO" };
     const edicion = b.edicion && b.edicion in EDICION ? EDICION[b.edicion] : null;
+    await preciosOnetech().catch(() => null);   // deja al día los planes «nivel-…» (precio y límite de cajas) antes de buscar el del comprador
+    await preciosOnetech().catch(() => null);   // deja al día los planes «nivel-…» (precio y límite de cajas) antes de buscar el del comprador
     const plan = (await pool.query<{ id: string; nombre: string }>("SELECT id, nombre FROM portal_planes WHERE codigo = $1", [`nivel-${b.nivel ?? "basico"}`])).rows[0];
     const vence = b.hasta ?? "2099-12-31";   // pago único: sin vencimiento
     const base = b.cliente.negocio.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30) || "cliente";
@@ -756,6 +762,13 @@ export async function rutasPortal(app: FastifyInstance) {
     activo: z.boolean().default(true),
     orden: z.number().int().min(0).max(999).default(0),
   });
+  /** Planes y precios de Onetech (la matriz): cuándo se bajaron por última vez, y bajarlos ahora */
+  app.get("/central/portal/precios-onetech", async () => {
+    const r = (await pool.query<{ t: string; e: string | null; ok: boolean }>(
+      `SELECT sincronizado_en::text AS t, ultimo_error AS e, (datos ? 'productos') AS ok FROM portal_precios_onetech WHERE id = 1`)).rows[0];
+    return { sincronizadoEn: r?.ok ? r.t : null, ultimoError: r?.e ?? null };
+  });
+  app.post("/central/portal/precios-onetech/sincronizar", async () => sincronizarPrecios());
   app.get("/central/portal/planes", async () => (await pool.query(
     `SELECT p.id, p.codigo, p.nombre, p.descripcion, p.precio_sucursal::float AS "precioSucursal", p.periodo, p.sucursales_incluidas AS "sucursalesIncluidas", p.cajas_por_sucursal AS "cajasPorSucursal",
             p.modulos, p.funciones, p.destacado, p.permanente, p.etiqueta, p.ecf_plan_id AS "ecfPlanId", p.permite_actualizaciones AS "permiteActualizaciones", p.activo, p.orden,

@@ -481,6 +481,12 @@ const planVacio = { id: "", codigo: "", nombre: "", descripcion: "", precioSucur
 
 function Planes({ planes, recargar }: { planes: Plan[]; recargar: () => void }) {
   const comprobantes = useDatos<{ id: string; nombre: string; maxMes: number; activo: boolean }[]>("/central/portal/ecf-planes");
+  const onetech = useDatos<{ sincronizadoEn: string | null; ultimoError: string | null }>("/central/portal/precios-onetech");
+  const sincronizarOnetech = async () => {
+    setMsg("");
+    try { const r = await api<{ planes: number }>("/central/portal/precios-onetech/sincronizar", { metodo: "POST", cuerpo: {} }); setMsg(`Precios de Onetech al día (${r.planes} niveles).`); onetech.recargar(); recargar(); }
+    catch (e) { setMsg((e as Error).message); onetech.recargar(); }
+  };
   const [edit, setEdit] = useState<(Omit<Plan, "id" | "clientes" | "descripcion"> & { id: string; descripcion: string | null }) | null>(null);
   const [msg, setMsg] = useState("");
   const guardar = async () => {
@@ -494,6 +500,15 @@ function Planes({ planes, recargar }: { planes: Plan[]; recargar: () => void }) 
   };
   return (
     <>
+      <div className="panel" style={{ marginBottom: 12 }}>
+        <b>Precios de Onetech (la matriz)</b>
+        <p className="suave pequeno" style={{ margin: "4px 0 8px" }}>
+          Los precios de cada edición y nivel se manejan en Onetech; aquí se bajan solos y mantienen al día los planes «Onetech Básico / Pro / Empresarial» con su límite de cajas.
+          {onetech.datos?.sincronizadoEn ? ` Última bajada: ${new Date(onetech.datos.sincronizadoEn).toLocaleString("es-DO", { timeZone: "America/Santo_Domingo" })}.` : " Todavía no se han bajado."}
+          {onetech.datos?.ultimoError ? ` Último error: ${onetech.datos.ultimoError}` : ""}
+        </p>
+        <button className="boton" onClick={sincronizarOnetech}>Sincronizar con Onetech ahora</button>
+      </div>
       <div className="fila-acciones" style={{ marginBottom: 12 }}>
         <span className="suave pequeno" style={{ maxWidth: 640 }}>
           El plan define el precio por sucursal, cuántas sucursales incluye y si trae actualizaciones. Se cobra <b>precio × sucursales</b> por el período del plan;
