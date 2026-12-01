@@ -42,8 +42,8 @@ export const PASOS: { t: string; d: string }[] = [
 export const PROPUESTAS: PropuestaTipo[] = [
   // ------------------------------------------------------------------------------------------ FactPOS estándar
   {
-    id: "ESTANDAR", slug: "tienda", nombre: "FactPOS",
-    para: "Para colmados, supermercados, licorerías, ferreterías y tiendas en general",
+    id: "ESTANDAR", slug: "tienda", nombre: "FactPOS Comercio",
+    para: "Para minimarkets, colmados, licorerías, supermercados y tiendas en general",
     titulo: "Venda más rápido y tenga su inventario bajo control",
     resumen: "Punto de venta e inventario para comercios: caja ágil con lector de código de barras, precios por nivel, ofertas y facturación electrónica.",
     retos: [
