@@ -118,6 +118,23 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
       setLineas((ls) => [...ls, { presentacionId, descripcion: `${p.nombre}${pr.nombre !== "Unidad" ? ` · ${pr.nombre}` : ""}`, cantidad: 1, precio: r.precio, incluyeItbis: r.incluyeItbis, tasaItbis: r.tasaItbis, descuento: 0 }]);
     } catch (e) { setMsg((e as Error).message); }
   };
+  // Colecciones (mueblería): agrega de un clic todas las piezas de una colección (una sala completa); la cantidad y el precio se ajustan en cada línea
+  const colecciones = useDatos<{ id: string; nombre: string; productos: number }[]>("/central/colecciones");
+  const [colAgregando, setColAgregando] = useState(false);
+  const agregarColeccion = async (coleccionId: string) => {
+    if (!coleccionId) return;
+    setColAgregando(true); setMsg("");
+    try {
+      const piezas = await api<{ presentacionId: string; nombre: string; presentacion: string }[]>(`/central/colecciones/${coleccionId}/productos`);
+      if (!piezas.length) { setMsg("Esa colección no tiene piezas."); return; }
+      const nuevas = await Promise.all(piezas.map(async (pz) => {
+        const r = await api<{ precio: number; incluyeItbis: boolean; tasaItbis: number }>(`/central/cotizaciones/precio?presentacionId=${pz.presentacionId}${cab.clienteId ? `&clienteId=${cab.clienteId}` : ""}`);
+        return { presentacionId: pz.presentacionId, descripcion: `${pz.nombre}${pz.presentacion !== "Unidad" ? ` · ${pz.presentacion}` : ""}`, cantidad: 1, precio: r.precio, incluyeItbis: r.incluyeItbis, tasaItbis: r.tasaItbis, descuento: 0 };
+      }));
+      setLineas((ls) => [...ls, ...nuevas]);
+    } catch (e) { setMsg((e as Error).message); }
+    finally { setColAgregando(false); }
+  };
   const producto = productos.find((p) => p.id === prod);
   useEffect(() => { if (producto && producto.presentaciones.length === 1) void agregar(producto.presentaciones[0]!.id); }, [prod]); // eslint-disable-line react-hooks/exhaustive-deps
   const fijar = (i: number, c: Partial<LineaC>) => setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, ...c } : l)));
@@ -223,6 +240,12 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
           {!bloqueada && (
             <div className="agregar-linea">
               <SelectorProducto valor={prod} onCambio={setProd} placeholder="Agregar producto…" />
+              {!!colecciones.datos?.length && (
+                <select value="" disabled={colAgregando} aria-label="Agregar una colección completa" onChange={(e) => void agregarColeccion(e.target.value)}>
+                  <option value="">{colAgregando ? "Agregando…" : "Agregar colección completa…"}</option>
+                  {colecciones.datos.filter((c) => c.productos > 0).map((c) => <option key={c.id} value={c.id}>{c.nombre} ({c.productos})</option>)}
+                </select>
+              )}
               {producto && producto.presentaciones.length > 1 && (
                 <div className="chips">{producto.presentaciones.map((pr) => <button key={pr.id} className="chip" onClick={() => void agregar(pr.id)}>{pr.nombre}{Number(pr.factor) > 1 ? ` (${num3(pr.factor)})` : ""}</button>)}</div>
               )}

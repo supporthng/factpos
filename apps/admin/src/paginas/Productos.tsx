@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, rd, num, sesionActual, sucursalPropia } from "../api";
 import { ImportarProductos } from "./ImportarProductos";
 import { FotosProductos } from "./FotosProductos";
+import { ColeccionesProducto } from "./ColeccionesProducto";
 import { useFuncionSeguridad } from "../seguridad";
 import { Aviso, Encabezado, SelectorProducto, SelectorSucursal, Tabla, useCatalogo, useDatos } from "../ui";
 
@@ -36,7 +37,7 @@ interface Auxiliares {
   listas: { nivel: number; nombre: string; descuentoPct?: number }[];
   preciosPorSucursal: boolean;
 }
-interface FilaLista { id: string; sku: string; barras?: string | null; nombre: string; marca: string | null; tipo: Tipo; activo: boolean; categoria: string | null; categoriaColor: string | null; precio: string | null; tasa?: string | number; incluye?: boolean; existencia: string; costo: string; presentaciones: string }
+interface FilaLista { id: string; sku: string; barras?: string | null; nombre: string; marca: string | null; tipo: Tipo; activo: boolean; categoria: string | null; colecciones?: string | null; categoriaColor: string | null; precio: string | null; tasa?: string | number; incluye?: boolean; existencia: string; costo: string; presentaciones: string }
 
 const NIVELES = ["1", "2", "3"] as const;
 const NOMBRE_NIVEL: Record<string, string> = { "1": "Detalle", "2": "Mayorista", "3": "Distribuidor" };
@@ -163,6 +164,8 @@ function cuerpoGuardar(f: Ficha) {
 function Listado({ onAbrir, onNuevo, onImportar, onFotos, aux, version, creado }: { onAbrir: (id: string | "nuevo") => void; onNuevo: () => void; onImportar: () => void; onFotos: () => void; aux: Auxiliares; version: number; creado: string }) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
+  const [coleccion, setColeccion] = useState("");
+  const colecciones = useDatos<{ id: string; nombre: string }[]>("/central/colecciones");
   const [estado, setEstado] = useState("activos");
   const { sucursales } = useCatalogo();
   // Productos y existencia de UNA sucursal (la caja solo vende lo que hay en SU almacén). La existencia de todas se ve en Inventario.
@@ -172,7 +175,7 @@ function Listado({ onAbrir, onNuevo, onImportar, onFotos, aux, version, creado }
   const elegirSucursal = setSucursal;
   const [buscar, setBuscar] = useState("");
   useEffect(() => { const t = setTimeout(() => setBuscar(q), 250); return () => clearTimeout(t); }, [q]);
-  const ruta = `/central/productos?estado=${estado}${buscar ? `&q=${encodeURIComponent(buscar)}` : ""}${cat ? `&categoriaId=${cat}` : ""}${sucValida ? `&sucursalId=${sucValida}` : ""}`;
+  const ruta = `/central/productos?estado=${estado}${buscar ? `&q=${encodeURIComponent(buscar)}` : ""}${cat ? `&categoriaId=${cat}` : ""}${coleccion ? `&coleccionId=${coleccion}` : ""}${sucValida ? `&sucursalId=${sucValida}` : ""}`;
   const { datos, error, recargar } = useDatos<FilaLista[]>(ruta);
   useEffect(() => { if (version) recargar(); }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
   const resumen = useDatos<{ productos: number; inventariables: number; conExistencia: number; sinExistencia: number; unidades: string; valor: string }>(sucValida ? `/central/productos/resumen?sucursalId=${sucValida}` : null);
@@ -191,6 +194,12 @@ function Listado({ onAbrir, onNuevo, onImportar, onFotos, aux, version, creado }
           <option value="">Todas las categorías</option>
           {aux.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
         </select>
+        {!!colecciones.datos?.length && (
+          <select value={coleccion} onChange={(e) => setColeccion(e.target.value)} aria-label="Colección">
+            <option value="">Todas las colecciones</option>
+            {colecciones.datos.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+          </select>
+        )}
         <select value={estado} onChange={(e) => setEstado(e.target.value)}>
           <option value="activos">Activos</option><option value="inactivos">Inactivos</option><option value="todos">Todos</option>
         </select>
@@ -218,7 +227,7 @@ function Listado({ onAbrir, onNuevo, onImportar, onFotos, aux, version, creado }
             { titulo: "Producto", valor: (f) => (
               <button className="fila-producto" onClick={() => onAbrir(f.id)}>
                 <i style={{ background: f.categoriaColor ?? "var(--borde-fuerte)" }} />
-                <span><b>{f.nombre}</b><small className="suave">{[f.barras || f.sku, f.marca, f.categoria].filter(Boolean).join("  ·  ")}</small></span>
+                <span><b>{f.nombre}</b><small className="suave">{[f.barras || f.sku, f.marca, f.categoria, f.colecciones].filter(Boolean).join("  ·  ")}</small></span>
               </button>
             ) },
             { titulo: "Tipo", ocultoMovil: true, valor: (f) => <span className={"pastilla t-" + f.tipo.toLowerCase()}>{TIPOS.find((t) => t.v === f.tipo)?.t}</span> },
@@ -247,6 +256,8 @@ function Editor({ id, borrador, pestanaInicial, aux, recargarAux, onCerrar, onAb
   const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" | "info" } | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [sucio, setSucio] = useState(!id && !!borrador);
+  const [tipoNegocio, setTipoNegocio] = useState("");
+  useEffect(() => { api<{ tipoNegocio: string }>("/central/empresa/tipo-negocio").then((r) => setTipoNegocio(r.tipoNegocio)).catch(() => {}); }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -312,6 +323,7 @@ function Editor({ id, borrador, pestanaInicial, aux, recargarAux, onCerrar, onAb
           {pestana === "principal" && <Principal f={f} cambiar={cambiar} nuevo={!id} id={id} setMsg={setMsg} tasa={tasa} />}
           {pestana === "principal" && f.tipo === "COMBO" && <ComboFicha f={f} cambiar={cambiar} productos={productos} id={id} tasa={tasa} />}
           {pestana === "general" && <General f={f} cambiar={cambiar} id={id} aux={aux} recargarAux={recargarAux} setMsg={setMsg} />}
+          {pestana === "general" && id && tipoNegocio === "MUEBLERIA" && <ColeccionesProducto productoId={id} />}
           {pestana === "precios" && <PreciosFicha f={f} cambiar={cambiar} tasa={tasa} costo={costoUnidad} aux={aux} />}
           {pestana === "inventario" && <InventarioFicha f={f} cambiar={cambiar} id={id} tipo={f.tipo} alAgregar={refrescarExistencia} />}
           {pestana === "proveedores" && <ProveedoresFicha f={f} cambiar={cambiar} aux={aux} recargarAux={recargarAux} />}

@@ -146,7 +146,7 @@ export function permisoDeRuta(metodo: string, ruta: string): string | null {
   if (!escribe) return null;
   if (/^\/central\/traspasos\/[^/]+\/recibir$/.test(ruta)) return "admin.recibir";
   const mapa: [RegExp, string][] = [
-    [/^\/central\/(productos|categorias|proveedores)/, "admin.productos"],
+    [/^\/central\/(productos|categorias|proveedores|colecciones)/, "admin.productos"],
     [/^\/central\/(precios|niveles-precio|ofertas|cupones|empresa\/precios-por-sucursal)/, "admin.precios"],
     [/^\/central\/compras/, "admin.compras"],
     [/^\/central\/(inventario|ajustes|conteos|productos-existencia|farmacia|gomera|boutique)/, "admin.inventario"],
