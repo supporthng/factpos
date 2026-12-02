@@ -228,11 +228,12 @@ export async function rutasCentralProductos(app: FastifyInstance) {
 
   /** Lista para la pantalla de productos. */
   app.get("/central/productos", async (req) => {
-    const f = z.object({ q: z.string().trim().max(60).optional(), categoriaId: uuid.optional(), estado: z.enum(["activos", "inactivos", "todos"]).default("activos"), sucursalId: uuid.optional() }).parse(req.query);
+    const f = z.object({ q: z.string().trim().max(60).optional(), categoriaId: uuid.optional(), coleccionId: uuid.optional(), estado: z.enum(["activos", "inactivos", "todos"]).default("activos"), sucursalId: uuid.optional() }).parse(req.query);
     const r = await pool.query(
       `SELECT p.id, p.sku, p.nombre, p.marca, p.tipo, p.activo, p.imagen IS NOT NULL AS "tieneImagen",
               COALESCE((SELECT i.tasa FROM impuestos i WHERE i.id = p.impuesto_id), 0) AS tasa, p.precio_incluye_impuesto AS "incluye",
               c.nombre AS categoria, c.color AS "categoriaColor",
+              (SELECT string_agg(co.nombre, ', ' ORDER BY lower(co.nombre)) FROM producto_colecciones pc2 JOIN colecciones co ON co.id = pc2.coleccion_id AND co.activo WHERE pc2.producto_id = p.id) AS colecciones,
               (SELECT x.precio FROM presentaciones pr JOIN precios x ON x.presentacion_id = pr.id AND x.activo AND x.sucursal_id IS NULL
                  JOIN listas_precio lp ON lp.id = x.lista_precio_id AND lp.es_predeterminada
                 WHERE pr.producto_id = p.id ORDER BY pr.es_principal DESC, pr.factor LIMIT 1) AS precio,
@@ -247,14 +248,16 @@ export async function rutasCentralProductos(app: FastifyInstance) {
          FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id
         WHERE p.empresa_id = $1
           AND ($2::text IS NULL OR p.nombre ILIKE '%' || $2 || '%' OR p.sku ILIKE $2 || '%' OR p.marca ILIKE $2 || '%'
+               OR EXISTS (SELECT 1 FROM producto_colecciones pc3 JOIN colecciones co3 ON co3.id = pc3.coleccion_id AND co3.activo WHERE pc3.producto_id = p.id AND co3.nombre ILIKE '%' || $2 || '%')
                OR EXISTS (SELECT 1 FROM codigos_barra cb JOIN presentaciones pr ON pr.id = cb.presentacion_id
                            WHERE pr.producto_id = p.id AND cb.codigo = $2))
           AND ($3::uuid IS NULL OR p.categoria_id = $3)
+          AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM producto_colecciones pc4 WHERE pc4.producto_id = p.id AND pc4.coleccion_id = $6))
           AND ($4 = 'todos' OR p.activo = ($4 = 'activos'))
           -- en una sucursal solo sus productos (misma regla de la caja: oculto solo si ahí está desactivado)
           AND ($5::uuid IS NULL OR NOT EXISTS (SELECT 1 FROM producto_sucursal ps WHERE ps.producto_id = p.id AND ps.sucursal_id = $5 AND NOT ps.activo))
         ORDER BY p.nombre LIMIT 500`,
-      [empresaDe(req), f.q || null, f.categoriaId ?? null, f.estado, f.sucursalId ?? null],
+      [empresaDe(req), f.q || null, f.categoriaId ?? null, f.estado, f.sucursalId ?? null, f.coleccionId ?? null],
     );
     return r.rows;
   });
