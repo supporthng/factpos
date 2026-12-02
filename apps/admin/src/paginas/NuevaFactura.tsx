@@ -164,6 +164,13 @@ export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarD
   }, [aPlazos, planVenta, cliente?.id, cot?.total, inicial, gNombre, gDoc]); // eslint-disable-line react-hooks/exhaustive-deps
   const planSel = planesVenta.datos?.find((p) => p.id === planVenta);
   const inicialMinima = planSel && cot ? Math.ceil(n(cot.total) * n(planSel.inicialMinPct)) / 100 : 0;
+  // Con un solo plan en el catálogo no hay nada que elegir: se deja puesto, con la inicial mínima, para vender en menos pasos
+  useEffect(() => {
+    const unico = planesVenta.datos?.length === 1 ? planesVenta.datos[0] : null;
+    if (!aPlazos || !unico || planVenta) return;
+    setPlanVenta(unico.id);
+    if (cot && !n(inicial)) setInicial((Math.ceil(n(cot.total) * n(unico.inicialMinPct)) / 100 || "").toString());
+  }, [aPlazos, planesVenta.datos, planVenta, cot?.total]); // eslint-disable-line react-hooks/exhaustive-deps
   const puedeEnviar = !!cajaSel && cajaSel.tipo !== "FACTURACION" && !modoUnico;
   const enviando = modo === "enviar" && puedeEnviar;
   const cambio = pagos.reduce((a, p) => a + (p.forma === "EFECTIVO" && n(p.recibido) > montoDe(p) ? n(p.recibido) - montoDe(p) : 0), 0);

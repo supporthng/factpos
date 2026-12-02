@@ -164,6 +164,7 @@ export async function rutasCajaMovimientos(app: FastifyInstance) {
          LEFT JOIN ecf_documentos d ON d.venta_id = f.venta_id
         WHERE cl.empresa_id = $1
           AND (cl.nombre ILIKE '%' || $2 || '%' OR cl.documento LIKE $2 || '%'
+               OR (regexp_replace($2, '\\D', '', 'g') <> '' AND regexp_replace(cl.documento, '\\D', '', 'g') LIKE regexp_replace($2, '\\D', '', 'g') || '%')
                OR v.numero_interno::text = $2 OR COALESCE(d.encf, v.numero_documento, '') ILIKE '%' || $2)
         GROUP BY cl.id ORDER BY cl.nombre LIMIT 15`,
       [ctx.empresaId, q],
