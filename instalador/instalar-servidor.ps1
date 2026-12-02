@@ -30,6 +30,8 @@
                                       # de Cloudflare para la web y las sucursales y vende también
     ... -Empresa royalliquorstore     # sucursal: encuentra sola a su servidor principal (por el portal)
     ... -TipoNegocio MUEBLERIA        # tipo de negocio inicial de la empresa (el cliente no lo cambia después)
+    ... -Instancia Muebleria          # instancia PROPIA: su carpeta (C:\FactPOS-Muebleria), su puerto, su PostgreSQL, sus tareas y accesos;
+                                      # convive con otro FactPOS en la misma PC. Vacío = la instalación normal, igual que siempre.
     ... -NoInteractivo                # sin preguntas (lo usa el instalador FactPOS-Setup.exe)
 #>
 #Requires -RunAsAdministrator
@@ -53,10 +55,27 @@ param(
   [string]$TipoNegocio = "",          # TIENDA | MUEBLERIA | RESTAURANTE | BAR | DISCOTECA | COMIDA_RAPIDA | FARMACIA (lo elige el instalador)
   [string]$Modulos = "",              # funciones adicionales separadas por coma: LAVADO,GOMERA,SALON,BOUTIQUE (se encienden al crear la empresa)
   [string]$Portal = "https://factpos.app",
+  [string]$Instancia = "",            # vacío = instalación normal; otro nombre = instancia propia que convive con otro FactPOS
   [switch]$NoInteractivo
 )
 $ErrorActionPreference = "Stop"
 $origen = Split-Path -Parent $PSScriptRoot
+# Instancia propia: nombres distintos para que dos FactPOS (p. ej. Comercio y Mueblería) convivan en una PC.
+# Sin -Instancia todo queda con los nombres de siempre.
+$Instancia = ($Instancia -replace '[^A-Za-z0-9]', '')
+$sfxEsp = if ($Instancia) { " $Instancia" } else { "" }          # tareas y accesos: "FactPOS Servidor Muebleria"
+$svcPg = if ($Instancia) { "FactPOS-PostgreSQL-$Instancia" } else { "FactPOS-PostgreSQL" }
+$tareaServidor = "FactPOS Servidor$sfxEsp"
+$tareaRespaldo = "FactPOS Respaldo$sfxEsp"
+if ($Instancia) {
+  if ($Carpeta -eq "C:\FactPOS") { $Carpeta = "C:\FactPOS-$Instancia" }
+  if ($NombreRed -eq "factpos") { $NombreRed = "factpos-$($Instancia.ToLower())" }
+  # Reinstalación de la misma instancia: se conserva el puerto que ya tenía
+  if ($Puerto -eq 3000 -and (Test-Path -LiteralPath "$Carpeta\.env")) {
+    $mp = Select-String -LiteralPath "$Carpeta\.env" -Pattern '^PUERTO=(\d+)' | Select-Object -First 1
+    if ($mp) { $Puerto = [int]$mp.Matches[0].Groups[1].Value }
+  }
+}
 function Paso($t) { Write-Host "`n== $t" -ForegroundColor Cyan }
 function Listo($t) { Write-Host "   $t" -ForegroundColor Green }
 function Clave([int]$n = 24) { -join ((48..57) + (65..90) + (97..122) | Get-Random -Count $n | ForEach-Object { [char]$_ }) }
@@ -184,6 +203,12 @@ function EjecutarConAviso([string]$exe, [string[]]$argumentos) {
   return $p.ExitCode
 }
 function PuertoOcupado([int]$p) { [bool](Get-NetTCPConnection -State Listen -LocalPort $p -ErrorAction SilentlyContinue) }
+# Instancia nueva sin puerto elegido: el primero libre desde el 3001 (el 3000 es el de la instalación normal)
+if ($Instancia -and $Puerto -eq 3000) {
+  $Puerto = 3001
+  while ((PuertoOcupado $Puerto) -and $Puerto -lt 3100) { $Puerto++ }
+  Write-Host "   Instancia '$Instancia': puerto $Puerto" -ForegroundColor Yellow
+}
 # Puerto de un PostgreSQL ya instalado (lo anota su instalador en el registro)
 function PuertoRegistrado {
   foreach ($k in "HKLM:\SOFTWARE\PostgreSQL\Services\*", "HKLM:\SOFTWARE\WOW6432Node\PostgreSQL\Services\*") {
@@ -196,7 +221,7 @@ function PuertoRegistrado {
 # en instalaciones anteriores, el que se instaló con winget (servicio postgresql-16).
 # Nunca se usa el PostgreSQL de otro programa (HikCentral, WilPOS...).
 function PostgresFactPOS {
-  foreach ($nombre in @('FactPOS-PostgreSQL', 'postgresql-16')) {
+  foreach ($nombre in $(if ($Instancia) { @($svcPg) } else { @('FactPOS-PostgreSQL', 'postgresql-16') })) {
     $svc = Get-CimInstance Win32_Service -Filter "Name='$nombre'" -ErrorAction SilentlyContinue
     if (-not $svc) { continue }
     $ruta = [string]$svc.PathName
@@ -346,18 +371,18 @@ function InstalarPostgresIncluido {
   }
   # El servicio corre como "Servicio de red": necesita control de la carpeta de datos
   icacls $datos /grant "*S-1-5-20:(OI)(CI)F" /T /Q 2>$null | Out-Null
-  if (-not (Get-Service -Name 'FactPOS-PostgreSQL' -ErrorAction SilentlyContinue)) {
+  if (-not (Get-Service -Name $svcPg -ErrorAction SilentlyContinue)) {
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
-      & (Join-Path $dir 'bin\pg_ctl.exe') register -N 'FactPOS-PostgreSQL' -D $datos -S auto -U 'NT AUTHORITY\NetworkService' -w 2>&1 | ForEach-Object { Write-Host "   $_" }
+      & (Join-Path $dir 'bin\pg_ctl.exe') register -N $svcPg -D $datos -S auto -U 'NT AUTHORITY\NetworkService' -w 2>&1 | ForEach-Object { Write-Host "   $_" }
       $codigo = $LASTEXITCODE
     } finally { $ErrorActionPreference = $eap }
-    if ($codigo -ne 0) { throw "No se pudo registrar el servicio FactPOS-PostgreSQL (pg_ctl terminó con código $codigo)" }
+    if ($codigo -ne 0) { throw "No se pudo registrar el servicio $svcPg (pg_ctl terminó con código $codigo)" }
   }
   $pg = PostgresFactPOS
-  if (-not $pg -or $pg.Servicio -ne 'FactPOS-PostgreSQL') { throw "El servicio FactPOS-PostgreSQL no quedó registrado" }
+  if (-not $pg -or $pg.Servicio -ne $svcPg) { throw "El servicio $svcPg no quedó registrado" }
   $pg = AsegurarPuertoPropio $pg
-  Listo "PostgreSQL 16 de FactPOS listo (servicio FactPOS-PostgreSQL, puerto $($pg.Puerto)). Clave del superusuario en $archivoClave"
+  Listo "PostgreSQL 16 de FactPOS listo (servicio $svcPg, puerto $($pg.Puerto)). Clave del superusuario en $archivoClave"
   return $pg
 }
 # Reinstalación: la clave de postgres y el puerto ya quedaron guardados la primera vez
@@ -399,7 +424,7 @@ $PuertoPostgres = $pgPropio.Puerto
 # No tocar otros procesos Node.js ni eliminar configuración o base de datos.
 if (Test-Path (Join-Path $Carpeta 'apps\servidor\dist\index.js')) {
   Paso "Deteniendo servidor anterior para actualizar"
-  Stop-ScheduledTask -TaskName 'FactPOS Servidor' -ErrorAction SilentlyContinue
+  Stop-ScheduledTask -TaskName $tareaServidor -ErrorAction SilentlyContinue
   $limite = (Get-Date).AddSeconds(15)
   do {
     # Es el servidor de FactPOS si ejecuta apps\servidor\dist\index.js y (está en esta carpeta
@@ -644,7 +669,7 @@ if ($Master) {
 # ------------------------------------------------- Arranque con Windows
 Paso "Servidor como servicio (arranca con Windows)"
 $nodeExe = (Get-Command node).Source
-$tarea = "FactPOS Servidor"
+$tarea = $tareaServidor
 $psSrv = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $accion = New-ScheduledTaskAction -Execute $psSrv -WorkingDirectory $Carpeta `
   -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Carpeta\instalador\arrancar-servidor.ps1`" -Carpeta `"$Carpeta`" -Node `"$nodeExe`" -Puerto $Puerto"
@@ -659,7 +684,6 @@ Listo "Tarea '$tarea' registrada e iniciada"
 
 # ---------------------------------------------------------- Respaldo diario
 Paso "Respaldo diario automático"
-$tareaRespaldo = "FactPOS Respaldo"
 $psExe = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $accionR = New-ScheduledTaskAction -Execute $psExe -WorkingDirectory $Carpeta `
   -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$Carpeta\instalador\respaldo-diario.ps1`""
@@ -693,8 +717,8 @@ function AccesoWeb($nombre, $url) {
   Set-Content "$escritorio\$nombre.url" "[InternetShortcut]`r`nURL=$url`r`nIconFile=$icono`r`nIconIndex=0"
 }
 Remove-Item "$escritorio\FactPOS - Servidor.url" -ErrorAction SilentlyContinue
-AccesoWeb "FactPOS Administración" "http://localhost:$Puerto/admin/"
-AccesoWeb "FactPOS Caja (navegador)" "http://localhost:$Puerto/terminal/"
+AccesoWeb "FactPOS Administración$sfxEsp" "http://localhost:$Puerto/admin/"
+AccesoWeb "FactPOS Caja (navegador)$sfxEsp" "http://localhost:$Puerto/terminal/"
 Listo "Accesos en el escritorio: «FactPOS Administración» y «FactPOS Caja (navegador)»"
 
 # La primera vez el servidor prepara la base de datos: puede tardar unos minutos en responder
