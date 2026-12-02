@@ -77,7 +77,8 @@ export async function rutasCentralCxc(app: FastifyInstance) {
     const { q } = z.object({ q: z.string().trim().min(2).max(60) }).parse(req.query);
     const r = await pool.query(
       `SELECT id AS "clienteId", nombre, documento, telefono, limite_credito AS "limiteCredito", dias_credito AS "diasCredito"
-         FROM clientes WHERE empresa_id = $1 AND activo AND (nombre ILIKE '%' || $2 || '%' OR documento LIKE $2 || '%')
+         FROM clientes WHERE empresa_id = $1 AND activo AND (nombre ILIKE '%' || $2 || '%' OR documento LIKE $2 || '%'
+              OR (regexp_replace($2, '\\D', '', 'g') <> '' AND regexp_replace(documento, '\\D', '', 'g') LIKE regexp_replace($2, '\\D', '', 'g') || '%'))
         ORDER BY nombre LIMIT 20`,
       [empresaDe(req), q],
     );
