@@ -536,6 +536,7 @@ MODO=$(if ($Master) { "central" } else { "sucursal" })
 PUERTO=$Puerto
 HOST=0.0.0.0
 NOMBRE_RED=$NombreRed
+INSTANCIA=$Instancia
 PIN_SECRETO=$PinSecreto
 CLAVE_ACCESO=
 # Sincronización con la central en la nube (vacío = la sucursal trabaja sola)
