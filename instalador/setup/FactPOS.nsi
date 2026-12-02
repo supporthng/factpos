@@ -43,6 +43,13 @@ RequestExecutionLevel admin
 !endif
 !define REGSERV "Software\Microsoft\Windows\CurrentVersion\Uninstall\${REGNOMBRE}"
 !define REGCLI "Software\Microsoft\Windows\CurrentVersion\Uninstall\FactPOS Cliente"
+; INSTANCIA propia (p. ej. -DINSTANCIA=Muebleria junto con -DAPARTE=1): el servidor se instala con su carpeta, su puerto, su PostgreSQL, sus tareas y sus accesos
+; ("FactPOS Caja Muebleria"), así que convive con otro FactPOS en la misma PC. Sin INSTANCIA los nombres quedan como siempre (SFXLNK vacío).
+!ifdef INSTANCIA
+  !define SFXLNK " ${INSTANCIA}"
+!else
+  !define SFXLNK ""
+!endif
 
 Name "${NOMBRE}"
 Caption "${NOMBRE} ${VERSION} · Instalación"
@@ -98,6 +105,7 @@ Var ServVer
 Var ServTipo
 Var CliLoc        ; Caja / Administración ya instaladas ("" si no hay)
 Var CliVer
+Var Puerto        ; puerto del servidor de esta instalación (3000, o el de la instancia propia)
 Var BorrarDatos   ; desinstalador: 1 = borrar configuración y registros (los respaldos nunca se borran)
 Var Modo          ; desinstalador: servidor | cliente
 Var hA2
@@ -175,13 +183,16 @@ Function .onInit
   ; No solicitar credenciales en el asistente gráfico.
   StrCpy $PgInstalado "0"
   StrCpy $Accion "nuevo"
+  StrCpy $Puerto "3000"
 
 !ifdef APARTE
+!ifndef INSTANCIA
   ; El producto aparte comparte el servicio y las tareas de Windows con FactPOS estándar: no se instala sobre uno ya instalado
   ${If} ${FileExists} "C:\FactPOS\apps\servidor\dist\index.js"
     MessageBox MB_ICONSTOP "Esta computadora ya tiene FactPOS instalado en C:\FactPOS.$\r$\n$\r$\n${NOMBRE} se instala en una computadora aparte, o después de quitar el FactPOS estándar."
     Quit
   ${EndIf}
+!endif
 !endif
   ; ---- ¿Ya hay FactPOS instalado en esta PC?
   ReadRegStr $ServLoc HKLM "${REGSERV}" "InstallLocation"
@@ -261,6 +272,38 @@ Function LeerEmpresaEnv
     FileClose $1
   sinarchivo:
 FunctionEnd
+
+!ifdef INSTANCIA
+; Lee PUERTO= del .env de esta instancia (el instalador del servidor elige el primer puerto libre desde el 3001)
+Function LeerPuertoEnv
+  ${IfNot} ${FileExists} "$INSTDIR\.env"
+    Return
+  ${EndIf}
+  ClearErrors
+  FileOpen $1 "$INSTDIR\.env" r
+  IfErrors sinarchivo
+  leer:
+    ClearErrors
+    FileRead $1 $2
+    IfErrors cerrar
+    StrCpy $3 $2 7
+    StrCmp $3 "PUERTO=" 0 leer
+    StrCpy $2 $2 "" 7
+  recortar:
+    StrCpy $3 $2 1 -1
+    StrCmp $3 "$\r" quitar
+    StrCmp $3 "$\n" quitar
+    Goto listo
+  quitar:
+    StrCpy $2 $2 -1
+    Goto recortar
+  listo:
+    StrCpy $Puerto $2
+  cerrar:
+    FileClose $1
+  sinarchivo:
+FunctionEnd
+!endif
 
 ; ------------------------------------------------------------------ 0. instalación existente
 Function PaginaExistente
@@ -807,6 +850,9 @@ Section "FactPOS" SecPrincipal
     SetDetailsPrint both
     DetailPrint "Archivos listos."
     StrCpy $1 "-Carpeta '$INSTDIR' -NoInteractivo -Empresa '$Empresa'"
+!ifdef INSTANCIA
+    StrCpy $1 "$1 -Instancia '${INSTANCIA}'"
+!endif
     ${If} $Tipo == "master"
     ${OrIf} $Tipo == "servidor"
       StrCpy $1 "$1 -Master"
@@ -831,23 +877,30 @@ Section "FactPOS" SecPrincipal
     DetailPrint "Instalando el servidor y preparando la base de datos. Puede tardar de 5 a 15 minutos; por favor espere…"
     SetDetailsPrint both
     !insertmacro Ejecutar "$PLUGINSDIR\paquete\instalador\instalar-servidor.ps1" "$1"
+!ifdef INSTANCIA
+    Call LeerPuertoEnv
+!endif
+!ifndef INSTANCIA
     ${If} $Fallo == "0"
     ${AndIf} $Vende == "1"
-      StrCpy $2 "-Servidor 'http://localhost:3000' -NoInteractivo"
+      StrCpy $2 "-Servidor 'http://localhost:$Puerto' -NoInteractivo"
       DetailPrint "Instalando la caja en esta computadora…"
       !insertmacro Ejecutar "$PLUGINSDIR\paquete\instalador\instalar-caja.ps1" "$2"
     ${EndIf}
     ${If} $Fallo == "0"
     ${AndIf} $Tipo == "master"
       DetailPrint "Creando acceso de Administración como aplicación de escritorio…"
-      !insertmacro Ejecutar "$PLUGINSDIR\paquete\instalador\instalar-administracion.ps1" "-Url 'http://localhost:3000/admin/' -NoInteractivo"
+      !insertmacro Ejecutar "$PLUGINSDIR\paquete\instalador\instalar-administracion.ps1" "-Url 'http://localhost:$Puerto/admin/' -NoInteractivo"
     ${EndIf}
+!endif
     ; Los accesos Electron deben quedar en el escritorio del usuario actual.
     ; Eliminar accesos globales anteriores que pudieran apuntar a Edge.
+!ifndef INSTANCIA
     SetShellVarContext all
     Delete "$DESKTOP\FactPOS Caja.lnk"
     Delete "$SMPROGRAMS\FactPOS Caja.lnk"
     SetShellVarContext current
+!endif
     ; Sustituir los accesos creados por los scripts antiguos por Electron.
     ${If} $Fallo == "0"
       ${If} ${FileExists} "$PLUGINSDIR\paquete\escritorio\FactPOS-Escritorio.exe"
@@ -859,24 +912,24 @@ Section "FactPOS" SecPrincipal
         nsExec::ExecToLog `"$PowerShell" -NoProfile -ExecutionPolicy Bypass -Command "Get-NetFirewallRule -DisplayName 'FactPOS equipo en la red' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; New-NetFirewallRule -DisplayName 'FactPOS equipo en la red' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 41236,41237 -RemoteAddress LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -Profile Any | Out-Null"`
         Pop $0
         ${If} $Tipo == "master"
-          CreateShortCut "$DESKTOP\FactPOS Administración.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=http://127.0.0.1:3000" "$INSTDIR\instalador\factpos.ico"
-          CreateShortCut "$SMPROGRAMS\FactPOS Administración.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=http://127.0.0.1:3000" "$INSTDIR\instalador\factpos.ico"
-          CreateShortCut "$DESKTOP\FactPOS Caja.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=caja --servidor=http://127.0.0.1:3000" "$INSTDIR\instalador\factpos.ico"
+          CreateShortCut "$DESKTOP\FactPOS Administración${SFXLNK}.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=http://127.0.0.1:$Puerto" "$INSTDIR\instalador\factpos.ico"
+          CreateShortCut "$SMPROGRAMS\FactPOS Administración${SFXLNK}.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=http://127.0.0.1:$Puerto" "$INSTDIR\instalador\factpos.ico"
+          CreateShortCut "$DESKTOP\FactPOS Caja${SFXLNK}.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=caja --servidor=http://127.0.0.1:$Puerto" "$INSTDIR\instalador\factpos.ico"
           ; Se abren solas al iniciar Windows (el servidor arranca antes; las apps reintentan hasta que responda)
-          CreateShortCut "$SMSTARTUP\FactPOS Caja.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=caja --servidor=http://127.0.0.1:3000" "$INSTDIR\instalador\factpos.ico"
-          CreateShortCut "$SMSTARTUP\FactPOS Administración.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=http://127.0.0.1:3000" "$INSTDIR\instalador\factpos.ico"
+          CreateShortCut "$SMSTARTUP\FactPOS Caja${SFXLNK}.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=caja --servidor=http://127.0.0.1:$Puerto" "$INSTDIR\instalador\factpos.ico"
+          CreateShortCut "$SMSTARTUP\FactPOS Administración${SFXLNK}.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=http://127.0.0.1:$Puerto" "$INSTDIR\instalador\factpos.ico"
         ${ElseIf} $Tipo == "sucursal"
           ; La administración de la sucursal es la aplicación (no el navegador): reemplaza al acceso web del script
-          CreateShortCut "$DESKTOP\FactPOS Administración.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=http://127.0.0.1:3000" "$INSTDIR\instalador\factpos.ico"
-          CreateShortCut "$SMPROGRAMS\FactPOS Administración.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=http://127.0.0.1:3000" "$INSTDIR\instalador\factpos.ico"
+          CreateShortCut "$DESKTOP\FactPOS Administración${SFXLNK}.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=http://127.0.0.1:$Puerto" "$INSTDIR\instalador\factpos.ico"
+          CreateShortCut "$SMPROGRAMS\FactPOS Administración${SFXLNK}.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=http://127.0.0.1:$Puerto" "$INSTDIR\instalador\factpos.ico"
           SetShellVarContext all
-          Delete "$DESKTOP\FactPOS Administración.url"
+          Delete "$DESKTOP\FactPOS Administración${SFXLNK}.url"
           SetShellVarContext current
           ${If} $Vende == "1"
-            CreateShortCut "$DESKTOP\FactPOS Caja.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=caja --servidor=http://127.0.0.1:3000" "$INSTDIR\instalador\factpos.ico"
-            CreateShortCut "$SMSTARTUP\FactPOS Caja.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=caja --servidor=http://127.0.0.1:3000" "$INSTDIR\instalador\factpos.ico"
+            CreateShortCut "$DESKTOP\FactPOS Caja${SFXLNK}.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=caja --servidor=http://127.0.0.1:$Puerto" "$INSTDIR\instalador\factpos.ico"
+            CreateShortCut "$SMSTARTUP\FactPOS Caja${SFXLNK}.lnk" "$INSTDIR\escritorio\FactPOS-Escritorio.exe" "--modo=caja --servidor=http://127.0.0.1:$Puerto" "$INSTDIR\instalador\factpos.ico"
             SetShellVarContext all
-            Delete "$DESKTOP\FactPOS Caja (navegador).url"
+            Delete "$DESKTOP\FactPOS Caja (navegador)${SFXLNK}.url"
             SetShellVarContext current
           ${EndIf}
         ${EndIf}
@@ -926,16 +979,16 @@ Section "FactPOS" SecPrincipal
         Pop $0
         ${If} $Tipo == "caja"
           ${If} $Servidor != ""
-            CreateShortCut "$DESKTOP\FactPOS Caja.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=caja --servidor=$Servidor"
-            CreateShortCut "$SMSTARTUP\FactPOS Caja.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=caja --servidor=$Servidor"
+            CreateShortCut "$DESKTOP\FactPOS Caja${SFXLNK}.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=caja --servidor=$Servidor"
+            CreateShortCut "$SMSTARTUP\FactPOS Caja${SFXLNK}.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=caja --servidor=$Servidor"
           ${Else}
-            CreateShortCut "$DESKTOP\FactPOS Caja.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=caja"
-            CreateShortCut "$SMSTARTUP\FactPOS Caja.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=caja"
+            CreateShortCut "$DESKTOP\FactPOS Caja${SFXLNK}.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=caja"
+            CreateShortCut "$SMSTARTUP\FactPOS Caja${SFXLNK}.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=caja"
           ${EndIf}
         ${Else}
-          CreateShortCut "$DESKTOP\FactPOS Administración.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=$Destino"
-          CreateShortCut "$SMPROGRAMS\FactPOS Administración.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=$Destino"
-          CreateShortCut "$SMSTARTUP\FactPOS Administración.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=$Destino"
+          CreateShortCut "$DESKTOP\FactPOS Administración${SFXLNK}.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=$Destino"
+          CreateShortCut "$SMPROGRAMS\FactPOS Administración${SFXLNK}.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=$Destino"
+          CreateShortCut "$SMSTARTUP\FactPOS Administración${SFXLNK}.lnk" "$LOCALAPPDATA\FactPOS\escritorio\FactPOS-Escritorio.exe" "--modo=admin --servidor=$Destino"
         ${EndIf}
       ${Else}
         StrCpy $Fallo "1"
@@ -991,9 +1044,9 @@ Function PrepararFinal
   ${EndIf}
   ${If} $Tipo == "master"
     StrCpy $TextoFinal "FactPOS completo instalado: servidor, Caja y Administración. Use los accesos del escritorio."
-    StrCpy $Abrir "$DESKTOP\FactPOS Administración.lnk"
+    StrCpy $Abrir "$DESKTOP\FactPOS Administración${SFXLNK}.lnk"
   ${ElseIf} $Tipo == "servidor"
-    StrCpy $TextoFinal "Servidor FactPOS instalado. Conecte las cajas desde otros equipos. La administración local está disponible en http://localhost:3000/admin/."
+    StrCpy $TextoFinal "Servidor FactPOS instalado. Conecte las cajas desde otros equipos. La administración local está disponible en http://localhost:$Puerto/admin/."
     StrCpy $Abrir ""
   ${ElseIf} $Tipo == "sucursal"
     ReadEnvStr $4 COMPUTERNAME
@@ -1002,13 +1055,13 @@ Function PrepararFinal
     ${Else}
       StrCpy $TextoFinal "El servidor de la sucursal quedó instalado.$\r$\n$\r$\nFalta confirmarlo en el servidor principal: Sucursales y terminales › Servidores esperando alta › $4."
     ${EndIf}
-    StrCpy $Abrir "http://localhost:3000/alta"
+    StrCpy $Abrir "http://localhost:$Puerto/alta"
   ${ElseIf} $Tipo == "caja"
     StrCpy $TextoFinal "La caja quedó instalada: «FactPOS Caja» en el escritorio, en pantalla completa.$\r$\n$\r$\nLa primera vez elija qué caja es y entre con su PIN. Para salir: Alt + F4."
     StrCpy $Abrir "$DESKTOP\FactPOS Caja.lnk"
   ${Else}
     StrCpy $TextoFinal "La aplicación de Administración quedó en el escritorio y en el menú Inicio como «FactPOS Administración»."
-    StrCpy $Abrir "$DESKTOP\FactPOS Administración.lnk"
+    StrCpy $Abrir "$DESKTOP\FactPOS Administración${SFXLNK}.lnk"
   ${EndIf}
 FunctionEnd
 
@@ -1066,11 +1119,11 @@ FunctionEnd
 Section "Uninstall"
   DetailPrint "Deteniendo FactPOS…"
   SetShellVarContext current
-  Delete "$DESKTOP\FactPOS Caja.lnk"
-  Delete "$SMSTARTUP\FactPOS Caja.lnk"
-  Delete "$SMSTARTUP\FactPOS Administración.lnk"
-  Delete "$DESKTOP\FactPOS Administración.lnk"
-  Delete "$SMPROGRAMS\FactPOS Administración.lnk"
+  Delete "$DESKTOP\FactPOS Caja${SFXLNK}.lnk"
+  Delete "$SMSTARTUP\FactPOS Caja${SFXLNK}.lnk"
+  Delete "$SMSTARTUP\FactPOS Administración${SFXLNK}.lnk"
+  Delete "$DESKTOP\FactPOS Administración${SFXLNK}.lnk"
+  Delete "$SMPROGRAMS\FactPOS Administración${SFXLNK}.lnk"
 
   ${If} $Modo == "cliente"
     ; ---- Caja / Administración
@@ -1093,12 +1146,12 @@ Section "Uninstall"
   ${Else}
     ; ---- Servidor
     !insertmacro ElegirPowerShell
-    nsExec::ExecToLog `"$PowerShell" -NoProfile -ExecutionPolicy Bypass -Command "Stop-ScheduledTask -TaskName 'FactPOS Servidor' -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'FactPOS Servidor' -Confirm:$$false -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'FactPOS Respaldo' -Confirm:$$false -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'FactPOS Actualizar' -Confirm:$$false -ErrorAction SilentlyContinue; Get-CimInstance Win32_Process -Filter \"Name='node.exe' OR Name='cloudflared.exe'\" | Where-Object { $$_.CommandLine -like '*apps\servidor\dist\index.js*' -or $$_.CommandLine -like '*tunnel*--url*' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }; Get-NetFirewallRule -DisplayName 'FactPOS*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule"`
+    nsExec::ExecToLog `"$PowerShell" -NoProfile -ExecutionPolicy Bypass -Command "Stop-ScheduledTask -TaskName 'FactPOS Servidor${SFXLNK}' -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'FactPOS Servidor${SFXLNK}' -Confirm:$$false -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'FactPOS Respaldo' -Confirm:$$false -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'FactPOS Actualizar' -Confirm:$$false -ErrorAction SilentlyContinue; Get-CimInstance Win32_Process -Filter \"Name='node.exe' OR Name='cloudflared.exe'\" | Where-Object { $$_.CommandLine -like '*apps\servidor\dist\index.js*' -or $$_.CommandLine -like '*tunnel*--url*' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }; Get-NetFirewallRule -DisplayName 'FactPOS*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule"`
     Pop $0
     SetShellVarContext all
     Delete "$DESKTOP\FactPOS - Servidor.url"
-    Delete "$DESKTOP\FactPOS Administración.url"
-    Delete "$DESKTOP\FactPOS Caja (navegador).url"
+    Delete "$DESKTOP\FactPOS Administración${SFXLNK}.url"
+    Delete "$DESKTOP\FactPOS Caja (navegador)${SFXLNK}.url"
     SetShellVarContext current
     ; Programa (por defecto se conservan .env, logs y respaldos; la base de datos queda en PostgreSQL)
     RMDir /r "$INSTDIR\apps"
