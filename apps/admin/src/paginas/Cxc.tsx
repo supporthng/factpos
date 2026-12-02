@@ -89,10 +89,10 @@ function EstadoCuenta({ clienteId, onCerrar, onCambio }: { clienteId: string; on
         <div className="fila-acciones no-imprimir" style={{ marginTop: 0, flexWrap: "wrap" }}>
           <h2 style={{ margin: 0 }}>Estado de cuenta</h2>
           <span className="flex" />
-          {puede("admin.cxc") && d && <>
+          {(puede("admin.cxc") || puede("admin.cobros")) && d && <>
             <button className="boton primario chico" onClick={() => setAccion("abono")}>Registrar abono</button>
-            <button className="boton chico" onClick={() => setAccion("ajuste")}>Ajuste</button>
-            <button className="boton chico" onClick={() => setAccion("credito")}>Límite</button>
+            {puede("admin.cxc") && <button className="boton chico" onClick={() => setAccion("ajuste")}>Ajuste</button>}
+            {puede("admin.cxc") && <button className="boton chico" onClick={() => setAccion("credito")}>Límite</button>}
             <button className="boton chico" onClick={() => setAccion("promesa")}>Promesa de pago</button>
             {Number(d.saldo) > 0 && <button className="boton chico" onClick={() => setAccion("enviar")}>Enviar</button>}
           </>}
@@ -154,7 +154,7 @@ function EstadoCuenta({ clienteId, onCerrar, onCambio }: { clienteId: string; on
                       <td className="der">{rd(f.cargo)}</td>
                       <td className="der">{Number(f.pagado) ? rd(f.pagado) : <span className="suave">—</span>}</td>
                       <td className="der"><b>{rd(f.pendiente)}</b></td>
-                      <td className="der no-imprimir">{puede("admin.cxc") && <button className="boton chico" onClick={() => { setFacturaElegida(f.ventaId); setAccion("abono"); }}>Pagar</button>}</td>
+                      <td className="der no-imprimir">{(puede("admin.cxc") || puede("admin.cobros")) && <button className="boton chico" onClick={() => { setFacturaElegida(f.ventaId); setAccion("abono"); }}>Pagar</button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -350,7 +350,7 @@ function Seguimiento({ onVer, recarga }: { onVer: (id: string) => void; recarga:
           { titulo: "Para el", valor: (p) => dia(p.fecha) },
           { titulo: "Estado", valor: (p) => (p.estado === "VENCIDA" ? <span className="texto-alerta">Sin cumplir</span> : "Pendiente") },
           { titulo: "Nota", valor: (p) => p.nota ?? "" },
-          { titulo: "", valor: (p) => puede("admin.cxc") && <button className="boton fantasma chico" aria-label="Cancelar promesa" title="Cancelar promesa" onClick={async () => { await api(`/central/cxc-promesas/${p.id}`, { metodo: "DELETE" }); recargar(); }}>✕</button> },
+          { titulo: "", valor: (p) => (puede("admin.cxc") || puede("admin.cobros")) && <button className="boton fantasma chico" aria-label="Cancelar promesa" title="Cancelar promesa" onClick={async () => { await api(`/central/cxc-promesas/${p.id}`, { metodo: "DELETE" }); recargar(); }}>✕</button> },
         ]}
       />
     </div>
