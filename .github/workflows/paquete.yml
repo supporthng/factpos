@@ -28,6 +28,8 @@ concurrency:
 
 jobs:
   instaladores:
+    # Una versión fija de respaldo (estable-…, ver estable.yml) no vuelve a construir nada; las v* sí
+    if: ${{ github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v') }}
     runs-on: windows-latest
     env:
       PORTAL_URL: ${{ vars.PORTAL_URL }}

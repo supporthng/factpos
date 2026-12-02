@@ -4,10 +4,12 @@
   Lo lanza el propio servidor (Administración › Actualizaciones › Instalar, o una
   sucursal que sigue al principal) como tarea de Windows de una sola vez:
     1. Detiene el servidor (y su túnel).
-    2. Guarda la versión actual en "anterior" por si hay que volver.
-    3. Copia la versión nueva (conserva .env, logs, respaldos y bin).
-    4. Aplica las migraciones de la base de datos.
-    5. Arranca el servidor. Si algo falla, vuelve a la versión anterior.
+    2. Respalda la base de datos completa en "respaldos" (si no se puede, NO se actualiza nada).
+    3. Guarda la versión actual en "anterior" por si hay que volver.
+    4. Copia la versión nueva (conserva .env, logs, respaldos y bin).
+    5. Aplica las migraciones de la base de datos (cada una entra completa o no entra).
+    6. Arranca el servidor. Si algo falla, vuelve a la versión anterior del programa; los datos quedan
+       intactos y el respaldo de antes de actualizar sigue en "respaldos" (se conservan los últimos 3).
   Las cajas y la administración web se actualizan solas al recargar (las sirve el servidor).
 #>
 param(
@@ -21,6 +23,8 @@ $tarea = "FactPOS Servidor"
 # Avance para las pantallas (ventana de actualización, cajas, administración): archivo que lee el servidor al volver
 $archivoEstado = "$Carpeta\logs\actualizacion-estado.json"
 $versionNueva = "?"
+$copiaBd = $null          # respaldo de la base hecho antes de actualizar
+$codigoTocado = $false   # true cuando la versión actual ya se copió a "anterior" y el código puede cambiar
 function Estado([string]$estado, [string]$paso, [int]$pct, [string]$mensaje = $null) {
   try {
     $o = [ordered]@{ estado = $estado; version = $versionNueva; paso = $paso; porcentaje = $pct; mensaje = $mensaje; en = (Get-Date).ToUniversalTime().ToString("o") }
@@ -52,6 +56,26 @@ try {
   Estado "EN_CURSO" "Cerrando FactPOS" 50
   Detener
 
+  # Respaldo completo de la base ANTES de tocar nada: si no se logra, no se actualiza (los datos no se arriesgan)
+  Estado "EN_CURSO" "Respaldando la base de datos" 52
+  $dirRespaldos = "$Carpeta\respaldos"
+  New-Item -ItemType Directory -Force -Path $dirRespaldos | Out-Null
+  $lineaBd = Get-Content -LiteralPath "$Carpeta\.env" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^DATABASE_URL=' } | Select-Object -First 1
+  $urlBd = if ($lineaBd) { ($lineaBd -replace '^DATABASE_URL=', '').Trim().Trim('"') } else { "" }
+  if (-not $urlBd) { throw "No se encontró DATABASE_URL en .env: no se actualizó nada" }
+  $sello = Get-Date -Format "yyyyMMdd-HHmmss"
+  $actualSeguro = $actual -replace '[^0-9A-Za-z._-]', 'x'   # el nombre del archivo no admite "?" ni otros signos
+  $copiaBd = "$dirRespaldos\factpos-antes-de-actualizar-$actualSeguro-$sello.fpbak"
+  $eapPrevio = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+  try { $salidaBd = @(& node "$Carpeta\instalador\bd.cjs" respaldar $urlBd $copiaBd 2>&1 | ForEach-Object { "$_" }); $codigoBd = $LASTEXITCODE } finally { $ErrorActionPreference = $eapPrevio }
+  $salidaBd | ForEach-Object { Write-Host "  $_" }
+  if ($codigoBd -ne 0 -or -not (Test-Path -LiteralPath $copiaBd) -or (Get-Item -LiteralPath $copiaBd).Length -eq 0) {
+    Remove-Item -LiteralPath $copiaBd -Force -ErrorAction SilentlyContinue
+    $copiaBd = $null
+    throw "No se pudo respaldar la base de datos: no se actualizó nada"
+  }
+  Write-Host "Respaldo de la base de datos: $copiaBd"
+
   Estado "EN_CURSO" "Guardando la versión actual" 55
   # Copia de la versión actual para volver atrás si algo falla
   $anterior = "$Carpeta\anterior"
@@ -59,6 +83,7 @@ try {
   New-Item -ItemType Directory -Force -Path $anterior | Out-Null
   foreach ($c in $carpetasCodigo) { if (Test-Path "$Carpeta\$c") { Write-Host "Respaldando $c…"; [void](Copiar "$Carpeta\$c" "$anterior\$c") } }
   Copy-Item "$Carpeta\package.json" $anterior -ErrorAction SilentlyContinue
+  $codigoTocado = $true
 
   # Versión nueva: el código se reemplaza completo; la configuración y los datos se conservan
   foreach ($c in $carpetasCodigo) {
@@ -92,12 +117,19 @@ try {
   Write-Host "ERROR: $($_.Exception.Message). Se vuelve a la versión anterior." -ForegroundColor Red
   $resultado = "ERROR"; $motivo = $_.Exception.Message
   Estado "EN_CURSO" "Hubo un problema: volviendo a la versión anterior" 90
-  if (Test-Path "$Carpeta\anterior\apps") {
+  if ($copiaBd) { Write-Host "Sus datos están intactos. Respaldo de antes de actualizar: $copiaBd" }
+  # Solo se vuelve a la versión anterior si ya se había guardado completa (si no, copiarla encima borraría archivos buenos)
+  if ($codigoTocado -and (Test-Path "$Carpeta\anterior\apps")) {
     foreach ($c in $carpetasCodigo) { if (Test-Path "$Carpeta\anterior\$c") { [void](Copiar "$Carpeta\anterior\$c" "$Carpeta\$c") } }
     Copy-Item "$Carpeta\anterior\package.json" $Carpeta -Force -ErrorAction SilentlyContinue
   }
 } finally {
-  if ($resultado -eq "OK") { Estado "OK" "Actualización terminada" 100 } else { Estado "ERROR" "No se pudo actualizar; se restauró la versión anterior" 100 $motivo }
+  if ($resultado -eq "OK") {
+    # Se conservan los 3 respaldos más recientes de antes de actualizar
+    Get-ChildItem -LiteralPath "$Carpeta\respaldos" -Filter "factpos-antes-de-actualizar-*.fpbak" -ErrorAction SilentlyContinue |
+      Sort-Object LastWriteTime -Descending | Select-Object -Skip 3 | Remove-Item -Force -ErrorAction SilentlyContinue
+  }
+  if ($resultado -eq "OK") { Estado "OK" "Actualización terminada" 100 } else { Estado "ERROR" $(if ($codigoTocado) { "No se pudo actualizar; se restauró la versión anterior" } else { "No se actualizó nada: FactPOS sigue como estaba" }) 100 $motivo }
   Start-ScheduledTask -TaskName $tarea -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $Desde -ErrorAction SilentlyContinue
   Unregister-ScheduledTask -TaskName "FactPOS Actualizar" -Confirm:$false -ErrorAction SilentlyContinue
