@@ -282,6 +282,10 @@ function MatrizPermisos() {
 const PLANTILLA_ENCARGADO = ["venta.crear", "venta.descuento", "venta.precio", "venta.anular", "venta.corregir", "cliente.precio", "caja.retiro", "caja.gasto",
   "caja.salir", "cxc.abono", "admin.productos", "admin.precios", "admin.inventario", "admin.traspasos", "admin.recibir"];
 
+/** Rol «Cajero de cobros» (mueblería): vende, cobra abonos en caja y, en la administración, ve las cuentas de los clientes, cobra y da seguimiento a la mora.
+ *  No anula abonos, no ajusta saldos, no cambia planes ni intereses ni recupera mercancía. */
+const PLANTILLA_COBROS = ["venta.crear", "turno.abrir", "cxc.abono", "admin.cobros"];
+
 /** Rol «Mesero»: entra a la caja solo al salón con su PIN, toma pedidos de sus mesas y pide la pre-cuenta (no abre turno ni cobra). */
 const PLANTILLA_MESERO = ["salon.mesero"];
 
@@ -305,6 +309,7 @@ function EditarRol({ rol, permisos, onCerrar, onListo }: { rol: Rol | null; perm
         <label className="campo"><span>Nombre del rol</span><input autoFocus value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Encargado de tienda" /></label>
         {!rol && <button type="button" className="boton" style={{ marginBottom: 10 }} onClick={() => { setNombre("Encargado"); setMarcados(new Set(PLANTILLA_ENCARGADO)); }}>Usar plantilla «Encargado»</button>}
         {!rol && <button type="button" className="boton" style={{ marginBottom: 10, marginLeft: 8 }} onClick={() => { setNombre("Mesero"); setMarcados(new Set(PLANTILLA_MESERO)); }}>Usar plantilla «Mesero»</button>}
+        {!rol && <button type="button" className="boton" style={{ marginBottom: 10, marginLeft: 8 }} onClick={() => { setNombre("Cajero de cobros"); setMarcados(new Set(PLANTILLA_COBROS)); }}>Usar plantilla «Cajero de cobros»</button>}
         <div className="dos-col">
           {(["Caja", "Administración"] as const).map((g) => (
             <fieldset key={g} className="grupo-permisos">

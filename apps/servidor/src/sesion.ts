@@ -73,7 +73,9 @@ export function leerToken(token: string | undefined | null): Sesion | null {
   }
 }
 
-export const tienePermiso = (permisos: string[], p: string) => permisos.includes("*") || permisos.includes(p);
+// «admin.cxc» (cuentas por cobrar completas) incluye «admin.cobros» (solo cobrar y dar seguimiento): los roles que ya lo tenían siguen igual.
+export const tienePermiso = (permisos: string[], p: string) =>
+  permisos.includes("*") || permisos.includes(p) || (p === "admin.cobros" && permisos.includes("admin.cxc"));
 
 // --------------------------------------------------------------- Catálogo de permisos
 /** Lo que se puede marcar en cada rol (pantalla Usuarios y roles). */
@@ -98,6 +100,7 @@ export const PERMISOS: { id: string; grupo: "Caja" | "Administración"; nombre: 
   { id: "admin.traspasos", grupo: "Administración", nombre: "Pedidos y despacho de traspasos" },
   { id: "admin.recibir", grupo: "Administración", nombre: "Recibir traspasos en su tienda" },
   { id: "admin.cxc", grupo: "Administración", nombre: "Cuentas por cobrar" },
+  { id: "admin.cobros", grupo: "Administración", nombre: "Cobros y mora: ver las cuentas de los clientes, cobrar abonos y dar seguimiento (sin anular, ajustar, cambiar planes ni recuperar mercancía)" },
   { id: "admin.clientes", grupo: "Administración", nombre: "Clientes y su nivel de precio" },
   { id: "admin.cotizaciones", grupo: "Administración", nombre: "Cotizaciones: preparar y enviar por correo" },
   { id: "admin.cierres", grupo: "Administración", nombre: "Cierres de caja: ver cuadres de todos, revisar diferencias y registrar depósitos" },
@@ -148,6 +151,9 @@ export function permisoDeRuta(metodo: string, ruta: string): string | null {
     [/^\/central\/compras/, "admin.compras"],
     [/^\/central\/(inventario|ajustes|conteos|productos-existencia|farmacia|gomera|boutique)/, "admin.inventario"],
     [/^\/central\/(traspasos|pedidos-sucursal)/, "admin.traspasos"],
+    // Cajero de cobros: cobra abonos y da seguimiento a la mora. Anular abonos, ajustes, límites, planes, mora, recuperaciones y la configuración siguen en admin.cxc.
+    [/^\/central\/cxc\/[^/]+\/(abonos|promesas|enviar-estado|planes\/previsualizar)$/, "admin.cobros"],
+    [/^\/central\/cxc-promesas\/[^/]+$/, "admin.cobros"],
     [/^\/central\/cxc/, "admin.cxc"],
     [/^\/central\/entregas/, "admin.entregas"],
     [/^\/central\/servicio/, "admin.servicio"],
