@@ -14,12 +14,22 @@
 #>
 param(
   [Parameter(Mandatory)] [string]$Desde,
-  [string]$Carpeta = "C:\FactPOS"
+  [string]$Carpeta = "C:\FactPOS",
+  [string]$Instancia = ""   # instancia propia (convive con otro FactPOS): sus tareas y su puerto; vacío = la instalación normal
 )
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force -Path "$Carpeta\logs" | Out-Null
 Start-Transcript -Path "$Carpeta\logs\actualizacion.log" -Append | Out-Null
-$tarea = "FactPOS Servidor"
+$Instancia = ($Instancia -replace '[^A-Za-z0-9]', '')
+$sfxEsp = if ($Instancia) { " $Instancia" } else { "" }
+$tarea = "FactPOS Servidor$sfxEsp"
+$tareaActualizar = "FactPOS Actualizar$sfxEsp"
+# Puerto de ESTE servidor (una instancia propia no usa el 3000)
+$puertoSrv = 3000
+try {
+  $mp = Select-String -LiteralPath "$Carpeta\.env" -Pattern '^PUERTO=(\d+)' | Select-Object -First 1
+  if ($mp) { $puertoSrv = [int]$mp.Matches[0].Groups[1].Value }
+} catch {}
 # Avance para las pantallas (ventana de actualización, cajas, administración): archivo que lee el servidor al volver
 $archivoEstado = "$Carpeta\logs\actualizacion-estado.json"
 $versionNueva = "?"
@@ -34,11 +44,18 @@ function Estado([string]$estado, [string]$paso, [int]$pct, [string]$mensaje = $n
 function Detener {
   Stop-ScheduledTask -TaskName $tarea -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 2
-  # También el proceso que escucha el puerto 3000 (un servidor viejo lanzado de otra forma)
-  $escuchan = @(Get-NetTCPConnection -State Listen -LocalPort 3000 -ErrorAction SilentlyContinue | ForEach-Object { $_.OwningProcess })
-  Get-CimInstance Win32_Process -Filter "Name='node.exe' OR Name='cloudflared.exe'" |
-    Where-Object { $_.CommandLine -like "*apps\servidor\dist\index.js*" -or $_.CommandLine -like "*tunnel*--url*" -or $_.ProcessId -in $escuchan } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  # También el proceso que escucha el puerto de este servidor (un servidor viejo lanzado de otra forma)
+  $escuchan = @(Get-NetTCPConnection -State Listen -LocalPort $puertoSrv -ErrorAction SilentlyContinue | ForEach-Object { $_.OwningProcess })
+  if ($Instancia) {
+    # Instancia propia: SOLO lo suyo (el servidor de su puerto y su túnel). Los demás FactPOS de la PC no se tocan.
+    Get-CimInstance Win32_Process -Filter "Name='node.exe' OR Name='cloudflared.exe'" |
+      Where-Object { $_.ProcessId -in $escuchan -or ($_.Name -eq 'cloudflared.exe' -and $_.CommandLine -like "*tunnel*--url*localhost:$puertoSrv*") } |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  } else {
+    Get-CimInstance Win32_Process -Filter "Name='node.exe' OR Name='cloudflared.exe'" |
+      Where-Object { $_.CommandLine -like "*apps\servidor\dist\index.js*" -or $_.CommandLine -like "*tunnel*--url*" -or $_.ProcessId -in $escuchan } |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  }
   Start-Sleep -Seconds 2
 }
 $carpetasCodigo = @("apps", "packages", "node_modules", "db", "instalador")
@@ -132,6 +149,6 @@ try {
   if ($resultado -eq "OK") { Estado "OK" "Actualización terminada" 100 } else { Estado "ERROR" $(if ($codigoTocado) { "No se pudo actualizar; se restauró la versión anterior" } else { "No se actualizó nada: FactPOS sigue como estaba" }) 100 $motivo }
   Start-ScheduledTask -TaskName $tarea -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $Desde -ErrorAction SilentlyContinue
-  Unregister-ScheduledTask -TaskName "FactPOS Actualizar" -Confirm:$false -ErrorAction SilentlyContinue
+  Unregister-ScheduledTask -TaskName $tareaActualizar -Confirm:$false -ErrorAction SilentlyContinue
   Stop-Transcript | Out-Null
 }

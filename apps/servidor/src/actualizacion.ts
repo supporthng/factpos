@@ -22,6 +22,9 @@ import { PORTAL_URL, filaLicencia, politicaPortal } from "./licencia/cliente.js"
  *    versión más nueva, se actualizan solas en un momento sin ventas.
  */
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+/** Instancia propia (p. ej. Muebleria): convive con otro FactPOS en la misma PC, con sus tareas de Windows y su puerto. Vacía = la normal. */
+const INSTANCIA = (process.env.INSTANCIA ?? "").replace(/[^A-Za-z0-9]/g, "");
+const TAREA_ACTUALIZAR = INSTANCIA ? `FactPOS Actualizar ${INSTANCIA}` : "FactPOS Actualizar";
 export function versionActual(): string {
   try { return JSON.parse(readFileSync(path.join(raiz, "package.json"), "utf8")).version; } catch { return process.env.npm_package_version ?? "0.0.0"; }
 }
@@ -43,7 +46,7 @@ let revisado = 0;
 const MAX_ACTUALIZANDO_MS = 15 * 60_000;
 function vigilarProceso() {
   if (proceso && proceso.estado !== "ERROR" && Date.now() - new Date(proceso.desde).getTime() > MAX_ACTUALIZANDO_MS) {
-    proceso = { ...proceso, estado: "ERROR", mensaje: "La actualización no terminó en 15 minutos. Revise C:\\FactPOS\\logs\\actualizacion.log y actualizacion-lanzador.log; puede reintentar." };
+    proceso = { ...proceso, estado: "ERROR", mensaje: `La actualización no terminó en 15 minutos. Revise ${path.join(raiz, "logs")}\\actualizacion.log y actualizacion-lanzador.log; puede reintentar.` };
   }
 }
 let proceso: { estado: "DESCARGANDO" | "INSTALANDO" | "ERROR"; version: string; mensaje: string | null; desde: string; paso?: string; porcentaje?: number } | null = null;
@@ -191,10 +194,10 @@ export async function instalarVersion(version: string, log: (m: string) => void 
     // cmd redirige la salida del script a un archivo: si PowerShell ni siquiera logra leerlo (error de sintaxis, bloqueo), queda el motivo.
     const logScript = path.join(raiz, "logs", "actualizacion-script.log");
     const ps = `$ErrorActionPreference='Stop'; try { ` +
-      `$a = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${script}" -Desde "${origen}" -Carpeta "${raiz}" >> "${logScript}" 2>&1';` +
+      `$a = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${script}" -Desde "${origen}" -Carpeta "${raiz}"${INSTANCIA ? ` -Instancia ${INSTANCIA}` : ""} >> "${logScript}" 2>&1';` +
       `$p = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest;` +
       `$c = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero);` +
-      `Register-ScheduledTask -TaskName 'FactPOS Actualizar' -Action $a -Principal $p -Settings $c -Force | Out-Null; Start-ScheduledTask -TaskName 'FactPOS Actualizar'; Write-Output 'Tarea de actualizacion iniciada' ` +
+      `Register-ScheduledTask -TaskName '${TAREA_ACTUALIZAR}' -Action $a -Principal $p -Settings $c -Force | Out-Null; Start-ScheduledTask -TaskName '${TAREA_ACTUALIZAR}'; Write-Output 'Tarea de actualizacion iniciada' ` +
       `} catch { Write-Output ('ERROR: ' + $_.Exception.Message); exit 1 }`;
     // La salida del lanzador queda en un archivo: si Windows no deja crear la tarea, se ve el motivo
     mkdirSync(path.join(raiz, "logs"), { recursive: true });
@@ -225,12 +228,12 @@ function vigilarArranque(version: string) {
     if (!proceso || proceso.estado !== "INSTALANDO" || proceso.version !== version || !f || f.estado !== "EN_CURSO" || f.porcentaje > 45) return;
     let salida = "";
     const hijo = spawn("powershell.exe", ["-NoProfile", "-Command",
-      "$t = Get-ScheduledTask -TaskName 'FactPOS Actualizar' -ErrorAction SilentlyContinue; if (-not $t) { 'la tarea no existe' } else { $i = $t | Get-ScheduledTaskInfo; \"estado $($t.State), último resultado $($i.LastTaskResult)\" }"],
+      `$t = Get-ScheduledTask -TaskName '${TAREA_ACTUALIZAR}' -ErrorAction SilentlyContinue; if (-not $t) { 'la tarea no existe' } else { $i = $t | Get-ScheduledTaskInfo; \"estado $($t.State), último resultado $($i.LastTaskResult)\" }`],
       { windowsHide: true });
     hijo.stdout.on("data", (d) => { salida += String(d); });
     const fin = () => {
       if (!proceso || proceso.version !== version) return;
-      const mensaje = `La actualización no arrancó (${salida.trim() || "sin detalle de Windows"}). Revise C:\\FactPOS\\logs\\actualizacion-script.log y vuelva a intentar.`;
+      const mensaje = `La actualización no arrancó (${salida.trim() || "sin detalle de Windows"}). Revise ${path.join(raiz, "logs")}\\actualizacion-script.log y vuelva a intentar.`;
       proceso = { estado: "ERROR", version, mensaje, desde: new Date().toISOString() };
       escribirEstado({ estado: "ERROR", version, paso: "No se pudo actualizar", porcentaje: 0, mensaje });
     };
