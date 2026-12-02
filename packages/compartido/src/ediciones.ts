@@ -2,12 +2,13 @@ import type { TipoNegocio } from "./tipo-negocio.js";
 import type { ModuloEmpresa } from "./modulos-empresa.js";
 
 /**
- * FactPOS a secas es el producto base: abarrotes, supermercados, licorerías y comercios parecidos. Las EDICIONES son derivados
+ * FactPOS a secas es el producto base (los clientes que ya lo tienen siguen así). FactPOS Comercio es su edición con nombre propio para abarrotes, minimarkets, supermercados y licorerías. Las EDICIONES son derivados
  * para negocios con un funcionamiento propio (hoy mueblería y bar/restaurante; después los que vengan). Es UN solo producto y UN
  * solo instalador: la edición es el nombre comercial que el proveedor le da a cada cliente en el portal (y viaja en su licencia). Al activar, fija el tipo de negocio inicial
  * de la empresa; el cliente lo puede cambiar después en Datos de la empresa.
  */
 export const EDICIONES = [
+  { id: "COMERCIO", nombre: "FactPOS Comercio", slug: "comercio", tipoNegocio: "TIENDA", lema: "Punto de venta e inventario para minimarkets, colmados, licorerías y supermercados, con ofertas, precios por nivel y facturación electrónica" },
   { id: "MUEBLERIA", nombre: "FactPOS Mueblería", slug: "muebleria", tipoNegocio: "MUEBLERIA", lema: "Venta a plazos, cobranza y entregas para mueblerías y tiendas de electrodomésticos" },
   { id: "FARMACIA", nombre: "FactPOS Farmacia", slug: "farmacia", tipoNegocio: "FARMACIA", lema: "Ubicación en tramería, vencimientos con aviso y venta con receta para farmacias y droguerías" },
   { id: "BAR_RESTAURANTE", nombre: "FactPOS Bar y Restaurante", slug: "bar-restaurante", tipoNegocio: "RESTAURANTE", lema: "Mesas, comandas, cuentas abiertas y propina para bares, restaurantes y discotecas" },

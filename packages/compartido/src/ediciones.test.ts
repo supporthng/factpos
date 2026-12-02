@@ -33,6 +33,11 @@ describe("ediciones", () => {
     expect(edicionPorId("GOMERA")?.modulos).toEqual(["GOMERA", "LAVADO"]);
     expect(nombreEdicion("GOMERA")).toBe("FactPOS Gomera");
   });
+  it("comercio es la edición de abarrotes, supermercado y licorería: tipo tienda y sin módulos extra", () => {
+    expect(edicionPorId("COMERCIO")?.tipoNegocio).toBe("TIENDA");
+    expect(edicionPorId("COMERCIO")?.modulos).toBeUndefined();
+    expect(nombreEdicion("COMERCIO")).toBe("FactPOS Comercio");
+  });
   it("abarrotes, supermercado y licorería son FactPOS a secas (no tienen edición)", () => {
     for (const id of ["ABARROTES", "LICORERIA", "SUPERMERCADO"]) expect(edicionPorId(id)).toBeUndefined();
   });
