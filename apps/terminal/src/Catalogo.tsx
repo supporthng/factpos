@@ -22,8 +22,10 @@ function etiquetaOferta(o: Oferta) {
 
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-export function VistaCatalogo({ catalogo, nivel, enCarrito, onAgregar, onCodigo, servidor, agotados }: {
+export function VistaCatalogo({ catalogo, nivel, enCarrito, onAgregar, onCodigo, servidor, agotados, colecciones }: {
   servidor: string;
+  /** Mueblería: nombres de las colecciones de cada producto (productoId → «Pasión · Navidad»); el buscador las encuentra */
+  colecciones?: Record<string, string>;
   /** Platos que la cocina marcó como agotados hoy (presentacionId) */
   agotados?: Set<string>;
   catalogo: Catalogo;
@@ -52,8 +54,8 @@ export function VistaCatalogo({ catalogo, nivel, enCarrito, onAgregar, onCodigo,
     const partes = norm(q.trim()).split(/\s+/).filter(Boolean);
     return visibles.filter((p) =>
       (!categoria || (p.categoria ?? "Otros") === categoria) &&
-      partes.every((x) => norm(`${p.nombre} ${p.presentacion} ${p.sku} ${p.codigos.join(" ")}`).includes(x)));
-  }, [q, categoria, catalogo]);
+      partes.every((x) => norm(`${p.nombre} ${p.presentacion} ${p.sku} ${p.codigos.join(" ")} ${colecciones?.[p.productoId] ?? ""}`).includes(x)));
+  }, [q, categoria, catalogo, colecciones]);
   const buscador = useRef<HTMLInputElement>(null);
   // Función estable hacia las tarjetas memorizadas (siempre llama a la versión más reciente)
   const agregarActual = useRef(onAgregar);
