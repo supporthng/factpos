@@ -95,6 +95,18 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
     setMsg("");
     setLineas((ls) => [...ls, { presentacionId, descripcion: `${p.nombre}${pr.nombre !== "Unidad" ? ` · ${pr.nombre}` : ""}`, cantidad: "1", costoEstimado: "0" }]);
   };
+  /** Suma lo que falta pedir para los apartados de clientes (pedidos especiales) que no alcanza con la existencia ni con lo ya pedido */
+  const agregarFaltantes = async () => {
+    setMsg(""); setOk("");
+    try {
+      const r = await api<{ presentacionId: string; descripcion: string; faltante: number }[]>(`/central/ordenes-compra/por-pedir?sucursalId=${cab.sucursalId}${id ? `&excluirOrden=${id}` : ""}`);
+      const nuevas = r.filter((x) => !lineas.some((l) => l.presentacionId === x.presentacionId));
+      if (!r.length) { setOk("No falta pedir nada para los clientes: lo apartado alcanza con la existencia y las órdenes abiertas."); return; }
+      if (!nuevas.length) { setOk("Esas piezas ya están en esta orden."); return; }
+      setLineas((ls) => [...ls, ...nuevas.map((x) => ({ presentacionId: x.presentacionId, descripcion: x.descripcion, cantidad: String(x.faltante), costoEstimado: "0" }))]);
+      setOk(`${nuevas.length} pieza(s) agregada(s): revise cantidades y costos.`);
+    } catch (e) { setMsg((e as Error).message); }
+  };
   const producto = productos.find((p) => p.id === prod);
   useEffect(() => { if (producto && producto.presentaciones.length === 1) agregar(producto.presentaciones[0]!.id); }, [prod]); // eslint-disable-line react-hooks/exhaustive-deps
   const fijar = (i: number, c: Partial<Linea>) => setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, ...c } : l)));
@@ -153,7 +165,12 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
         <label className="campo"><span>Notas para el proveedor</span><textarea rows={2} maxLength={500} value={cab.notas} disabled={cerrada || !edita} onChange={(e) => setCab({ ...cab, notas: e.target.value })} /></label>
       </div>
       <div className="panel">
-        {borrador && edita && <div style={{ marginBottom: 10 }}><SelectorProducto valor={prod} onCambio={setProd} placeholder="Agregar pieza a la orden…" /></div>}
+        {borrador && edita && (
+          <div className="fila-acciones" style={{ marginBottom: 10 }}>
+            <SelectorProducto valor={prod} onCambio={setProd} placeholder="Agregar pieza a la orden…" />
+            <button type="button" className="boton" disabled={!cab.sucursalId} onClick={() => void agregarFaltantes()}>Agregar lo que falta para clientes</button>
+          </div>
+        )}
         <div className="tabla-contenedor"><table className="tabla">
           <thead><tr><th>Pieza</th><th className="der">Cantidad</th><th className="der">Costo estimado</th>{id && <th className="der">Recibido</th>}<th className="der">Total</th><th /></tr></thead>
           <tbody>

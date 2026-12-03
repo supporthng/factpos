@@ -65,6 +65,39 @@ export async function rutasCentralOrdenesCompra(app: FastifyInstance) {
     return r.rows.map((x: { numero: string }) => ({ ...x, codigo: `OC-${String(x.numero).padStart(4, "0")}` }));
   });
 
+  /**
+   * Lo que falta pedir para los clientes: piezas de apartados activos que no alcanzan con la existencia ni con lo ya pedido en órdenes abiertas.
+   * (Un apartado de una pieza sin existencia es un pedido especial: el producto tiene activo «Permitir facturar sin existencia».)
+   * Solo lee: no cambia apartados, inventario ni órdenes.
+   */
+  app.get("/central/ordenes-compra/por-pedir", async (req) => {
+    const q = z.object({ sucursalId: uuid, excluirOrden: uuid.optional() }).parse(req.query);
+    await sucursalPermitida(req, q.sucursalId);
+    const r = await pool.query(
+      `WITH dem AS (
+         SELECT pr.producto_id, SUM((it->>'cantidad')::numeric * pr.factor) AS base
+           FROM apartados a CROSS JOIN LATERAL jsonb_array_elements(a.items) it
+           JOIN presentaciones pr ON pr.id = (it->>'presentacionId')::uuid
+          WHERE a.sucursal_id = $1 AND a.estado = 'ACTIVO' GROUP BY pr.producto_id),
+       stock AS (
+         SELECT x.producto_id, SUM(x.cantidad) AS cant FROM existencias x JOIN almacenes al ON al.id = x.almacen_id WHERE al.sucursal_id = $1 GROUP BY x.producto_id),
+       pedido AS (
+         SELECT pr.producto_id, SUM((i.cantidad - i.recibido) * pr.factor) AS base
+           FROM ordenes_compra o JOIN ordenes_compra_items i ON i.orden_id = o.id JOIN presentaciones pr ON pr.id = i.presentacion_id
+          WHERE o.sucursal_id = $1 AND o.estado IN ('BORRADOR','ENVIADA','PARCIAL') AND i.recibido < i.cantidad AND ($3::uuid IS NULL OR o.id <> $3::uuid)
+          GROUP BY pr.producto_id)
+       SELECT pp.id AS "presentacionId",
+              p.nombre || CASE WHEN pp.nombre <> 'Unidad' THEN ' · ' || pp.nombre ELSE '' END AS descripcion,
+              CEIL((d.base - COALESCE(s.cant, 0) - COALESCE(o.base, 0)) / pp.factor)::float AS faltante
+         FROM dem d JOIN productos p ON p.id = d.producto_id AND p.empresa_id = $2 AND p.tipo = 'INVENTARIABLE'
+         JOIN LATERAL (SELECT x.id, x.nombre, x.factor FROM presentaciones x WHERE x.producto_id = p.id ORDER BY x.es_principal DESC, x.factor LIMIT 1) pp ON TRUE
+         LEFT JOIN stock s ON s.producto_id = d.producto_id LEFT JOIN pedido o ON o.producto_id = d.producto_id
+        WHERE d.base - COALESCE(s.cant, 0) - COALESCE(o.base, 0) > 0
+        ORDER BY p.nombre`,
+      [q.sucursalId, empresaDe(req), q.excluirOrden ?? null]);
+    return r.rows;
+  });
+
   app.get("/central/ordenes-compra/:id", async (req) => {
     const { id } = z.object({ id: uuid }).parse(req.params);
     const o = await cargar(req, id);

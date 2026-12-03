@@ -27,6 +27,13 @@ describe("órdenes de compra a proveedores", () => {
     expect(sql).toMatch(/UNIQUE \(compra_id\)/);
     expect(sql).toMatch(/UNIQUE \(orden_id, presentacion_id\)/);
   });
+  it("«por pedir» solo lee: no cambia apartados, inventario ni órdenes", () => {
+    const ts = leer("./rutas/central-ordenes-compra.ts");
+    const bloque = ts.slice(ts.indexOf("/central/ordenes-compra/por-pedir"), ts.indexOf('app.get("/central/ordenes-compra/:id"'));
+    expect(bloque.length).toBeGreaterThan(200);
+    expect(bloque).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b/i);
+    expect(permisoDeRuta("GET", "/central/ordenes-compra/por-pedir")).toBeNull();
+  });
   it("registrar la recepción usa la compra normal (entra al inventario por Compras) y luego la vincula", () => {
     const tsx = leer("../../admin/src/paginas/OrdenesCompra.tsx");
     expect(tsx).toMatch(/"\/central\/compras"/);
