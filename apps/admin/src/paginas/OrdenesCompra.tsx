@@ -15,6 +15,8 @@ interface Detalle { id: string; codigo: string; sucursalId: string; proveedorId:
 
 const ETIQUETA: Record<Estado, string> = { BORRADOR: "Borrador", ENVIADA: "Enviada", PARCIAL: "Recibida en parte", RECIBIDA: "Recibida", CANCELADA: "Cancelada" };
 const COLOR: Record<Estado, string> = { BORRADOR: "", ENVIADA: "aviso", PARCIAL: "aviso", RECIBIDA: "ok", CANCELADA: "alerta" };
+/** Texto de un campo numérico → número (vacío o inválido = 0) */
+const n = (v: string | number) => Number(v) || 0;
 const fecha = (s: string | null) => (s ? s.split("-").reverse().join("/") : "—");
 
 export function OrdenesCompra() {
@@ -81,8 +83,8 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
 
   const borrador = !id || estado === "BORRADOR";
   const cerrada = estado === "RECIBIDA" || estado === "CANCELADA";
-  const total = useMemo(() => lineas.reduce((s, l) => s + num(l.cantidad) * num(l.costoEstimado), 0), [lineas]);
-  const valida = !!cab.sucursalId && !!cab.proveedorId && lineas.length > 0 && lineas.every((l) => num(l.cantidad) > 0);
+  const total = useMemo(() => lineas.reduce((s, l) => s + n(l.cantidad) * n(l.costoEstimado), 0), [lineas]);
+  const valida = !!cab.sucursalId && !!cab.proveedorId && lineas.length > 0 && lineas.every((l) => n(l.cantidad) > 0);
 
   const agregar = (presentacionId: string) => {
     setProd("");
@@ -99,7 +101,7 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
 
   const cuerpo = () => ({
     sucursalId: cab.sucursalId, proveedorId: cab.proveedorId, fechaEstimada: cab.fechaEstimada || null, notas: cab.notas.trim() || null,
-    items: lineas.map((l) => ({ presentacionId: l.presentacionId, cantidad: String(num(l.cantidad)), costoEstimado: String(num(l.costoEstimado)) })),
+    items: lineas.map((l) => ({ presentacionId: l.presentacionId, cantidad: String(n(l.cantidad)), costoEstimado: String(n(l.costoEstimado)) })),
   });
   const guardar = async () => {
     setGuardando(true); setMsg(""); setOk("");
@@ -119,7 +121,7 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
       titulo: "ORDEN DE COMPRA", numero: codigo || "Borrador",
       datos: [["Fecha", fecha(det.datos?.fechaPedido ?? hoy())], ["Se espera", fecha(cab.fechaEstimada || null)]],
       etiquetaCliente: "Proveedor", cliente: { nombre: prov, documento: "", telefono: "", correo: "" },
-      lineas: lineas.map((l) => ({ descripcion: l.descripcion, cantidad: num(l.cantidad), precio: num(l.costoEstimado) ? rd(num(l.costoEstimado)) : "", total: num(l.costoEstimado) ? rd(num(l.cantidad) * num(l.costoEstimado)) : "" })),
+      lineas: lineas.map((l) => ({ descripcion: l.descripcion, cantidad: num(n(l.cantidad)), precio: n(l.costoEstimado) ? rd(n(l.costoEstimado)) : "", total: n(l.costoEstimado) ? rd(n(l.cantidad) * n(l.costoEstimado)) : "" })),
       totales: [], total: ["Total estimado (sin ITBIS)", rd(total)], notas: cab.notas, pie: [],
     });
   };
@@ -160,8 +162,8 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
                 <td>{l.descripcion}</td>
                 <td className="der"><input type="number" min="0" step="1" style={{ width: 80 }} value={l.cantidad} disabled={!borrador || !edita} onChange={(e) => fijar(i, { cantidad: e.target.value })} /></td>
                 <td className="der"><input type="number" min="0" step="0.01" style={{ width: 110 }} value={l.costoEstimado} disabled={cerrada || !edita} onChange={(e) => fijar(i, { costoEstimado: e.target.value })} /></td>
-                {id && <td className="der">{l.recibido ?? 0} / {num(l.cantidad)}</td>}
-                <td className="der">{rd(num(l.cantidad) * num(l.costoEstimado))}</td>
+                {id && <td className="der">{l.recibido ?? 0} / {n(l.cantidad)}</td>}
+                <td className="der">{rd(n(l.cantidad) * n(l.costoEstimado))}</td>
                 <td className="der">{borrador && edita && <button className="boton fantasma chico" aria-label="Quitar" onClick={() => setLineas((ls) => ls.filter((_, j) => j !== i))}>Quitar</button>}</td>
               </tr>
             ))}
@@ -183,13 +185,13 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
 
 /** Registra la factura del proveedor como una compra normal (entra al inventario) y la vincula a la orden. */
 function Recepcion({ id, proveedorId, sucursalId, lineas, onCerrar, onListo }: { id: string; proveedorId: string; sucursalId: string; lineas: Linea[]; onCerrar: () => void; onListo: () => void }) {
-  const pendientes = lineas.filter((l) => num(l.cantidad) - (l.recibido ?? 0) > 0);
+  const pendientes = lineas.filter((l) => n(l.cantidad) - (l.recibido ?? 0) > 0);
   const [cab, setCab] = useState({ numeroFactura: "", ncfProveedor: "", fechaFactura: hoy(), condicion: "CONTADO", venceEn: "" });
-  const [filas, setFilas] = useState(() => pendientes.map((l) => ({ presentacionId: l.presentacionId, descripcion: l.descripcion, recibir: String(num(l.cantidad) - (l.recibido ?? 0)), costo: l.costoEstimado })));
+  const [filas, setFilas] = useState(() => pendientes.map((l) => ({ presentacionId: l.presentacionId, descripcion: l.descripcion, recibir: String(n(l.cantidad) - (l.recibido ?? 0)), costo: l.costoEstimado })));
   const [msg, setMsg] = useState("");
   const [guardando, setGuardando] = useState(false);
-  const aRecibir = filas.filter((f) => num(f.recibir) > 0);
-  const valida = aRecibir.length > 0 && aRecibir.every((f) => num(f.costo) > 0) && (cab.condicion === "CONTADO" || !!cab.venceEn);
+  const aRecibir = filas.filter((f) => n(f.recibir) > 0);
+  const valida = aRecibir.length > 0 && aRecibir.every((f) => n(f.costo) > 0) && (cab.condicion === "CONTADO" || !!cab.venceEn);
 
   const registrar = async () => {
     setGuardando(true); setMsg("");
@@ -199,7 +201,7 @@ function Recepcion({ id, proveedorId, sucursalId, lineas, onCerrar, onListo }: {
         sucursalId, proveedorId, numeroFactura: cab.numeroFactura.trim() || null, ncfProveedor: cab.ncfProveedor.trim().toUpperCase() || null,
         fechaFactura: cab.fechaFactura, condicion: cab.condicion, venceEn: cab.condicion === "CREDITO" ? cab.venceEn : null,
         notas: "Recepción de orden de compra",
-        items: aRecibir.map((f) => ({ presentacionId: f.presentacionId, cantidad: String(num(f.recibir)), costoUnitario: String(num(f.costo)) })),
+        items: aRecibir.map((f) => ({ presentacionId: f.presentacionId, cantidad: String(n(f.recibir)), costoUnitario: String(n(f.costo)) })),
       } });
       compraId = r.id;
       await api(`/central/ordenes-compra/${id}/recibir`, { cuerpo: { compraId } });
