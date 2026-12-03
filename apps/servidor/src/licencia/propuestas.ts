@@ -24,14 +24,31 @@ const baseUrl = (h: Record<string, unknown>) => {
 };
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const plantilla = (p: PropuestaTipo) => `Hola {nombre} 👋
-Le saluda {contacto} de FactPOS. Le preparé una propuesta de ${p.nombre} ${p.para.charAt(0).toLowerCase()}${p.para.slice(1)}:
-${p.viñetas.map((v) => `• ${v}`).join("\n")}
+/** Material de ventas que acompaña cada propuesta: video, presentación y la web de Onetech con los demás productos. */
+const VIDEO = "https://www.onetechrd.com/materiales/factpos-promo.mp4";
+const PRESENTACION = "https://claude.ai/artifact/RmAyAWnBrAnXBGBfArKfkQ";
+const WEB = "https://www.onetechrd.com";
 
-▶ Vea la propuesta completa, con todas sus funciones:
+const plantilla = (p: PropuestaTipo) => `¡Hola {nombre}! 👋 Le saluda {contacto}, de Onetech.
+
+Le invito a conocer *${p.nombre}*, el sistema de punto de venta y facturación electrónica hecho en República Dominicana ${p.para.charAt(0).toLowerCase()}${p.para.slice(1)}.
+
+Con ${p.nombre} usted puede:
+${[...p.viñetas, "Manejar su negocio desde donde esté: revise su inventario y sus ventas desde el celular o la computadora, todo en uno"].map((v) => `✅ ${v}`).join("\n")}
+
+📄 Su propuesta, con todas las funciones:
 {link}
 
-Si quiere, se la explico y le armo una prueba gratis de 15 días.`;
+🎬 Vea el video (1 minuto):
+${VIDEO}
+
+📊 Presentación con planes y precios:
+${PRESENTACION}
+
+🌐 Conozca nuestros demás productos (FumiPOS y Prezcio):
+${WEB}
+
+Puede probarlo *gratis por 15 días*. ¿Le gustaría que coordinemos una demostración esta semana?`;
 
 export async function rutasPropuestas(app: FastifyInstance) {
   const usuarioDe = (req: { headers: Record<string, unknown> }) => uuid.parse(req.headers["x-usuario-id"]);
