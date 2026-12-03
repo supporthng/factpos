@@ -80,6 +80,12 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
   ajustes: Ajustes; config: ConfigCaja; usuario: Usuario; turno: Turno; onSalir: () => void;
 }) {
   const [catalogo, setCatalogo] = useState<Catalogo | null>(null);
+  // Mueblería: colecciones de cada producto, para buscarlas en la caja (solo ese tipo de negocio las pide)
+  const [colecciones, setColecciones] = useState<Record<string, string>>({});
+  const cargarColecciones = useCallback(() => {
+    if (config.tipoNegocio !== "MUEBLERIA") return;
+    api<Record<string, string>>(ajustes.servidor, `/cajas/${ajustes.cajaId}/colecciones`).then(setColecciones).catch(() => {});
+  }, [ajustes, config.tipoNegocio]);
   const [lineas, setLineas] = useState<Linea[]>([]);
   const [sel, setSel] = useState(-1);
   const [cliente, setCliente] = useState<Cliente | null>(null);
@@ -152,6 +158,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
   }, [ajustes]);
   existenciasRef.current = refrescarExistencias;
   useEffect(() => {
+    cargarColecciones();
     cargarCatalogo().catch(async (e) => {
       // Sin servidor: el último catálogo guardado en esta caja
       const c = await leerCache<Catalogo>(ajustes, "catalogo");
@@ -161,7 +168,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
     let vuelta = 0;
     const t = setInterval(async () => {
       try {
-        if (++vuelta % 3 === 0) refrescarExistencias().catch(() => {}); // cada 30 s: lo que venden las otras cajas
+        if (++vuelta % 3 === 0) { refrescarExistencias().catch(() => {}); cargarColecciones(); } // cada 30 s: lo que venden las otras cajas
         const v = await api<{ version: string }>(ajustes.servidor, `/cajas/${ajustes.cajaId}/catalogo/version`);
         setCatalogo((actual) => {
           if (actual && actual.version !== v.version) cargarCatalogo();
@@ -170,7 +177,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
       } catch { /* sin conexión: se sigue vendiendo con el catálogo actual */ }
     }, 10000); // cada 10 s: así las demás cajas ven pronto una oferta agotada
     return () => clearInterval(t);
-  }, [ajustes, cargarCatalogo, refrescarExistencias]);
+  }, [ajustes, cargarCatalogo, refrescarExistencias, cargarColecciones]);
 
   const nivelCliente = cliente?.nivel ?? catalogo?.nivelPredeterminado ?? 1;
   // Precios 2 y 3 como % de descuento sobre el precio 1: se muestra el precio 1 y el descuento se marca en cada línea
@@ -688,7 +695,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
       <main className={"pv-cuerpo" + (verCatalogo && anchoCat ? " con-ancho" : "")} style={verCatalogo && anchoCat ? ({ "--ancho-cat": anchoCat } as React.CSSProperties) : undefined}>
         {verCatalogo && catalogo && (
           <section className="pv-catalogo" aria-label="Catálogo" ref={catRef}>
-            <VistaCatalogo servidor={ajustes.servidor} catalogo={catalogo} nivel={nivelPrecio} enCarrito={enCarrito}
+            <VistaCatalogo servidor={ajustes.servidor} catalogo={catalogo} nivel={nivelPrecio} enCarrito={enCarrito} colecciones={colecciones}
               onAgregar={(p) => agregar(p, "1")} onCodigo={procesarCodigo} />
             <div className="pv-divisor" role="separator" aria-orientation="vertical" tabIndex={0} title="Arrastre para ampliar o reducir el carrito (doble toque: tamaño original)"
               onPointerDown={arrastrarDivisor} onDoubleClick={restablecerAncho}
