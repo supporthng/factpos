@@ -850,7 +850,7 @@ interface TipoPropuesta { id: string; slug: string; nombre: string; para: string
 interface PropuestaFila {
   id: string; edicion: string; nombre: string; telefono: string | null; correo: string | null; nota: string | null; creadaEn: string; enviadaEn: string | null;
   visitas: number; primeraVisita: string | null; ultimaVisita: string | null; contactos: number; ultimoContacto: string | null; mensaje: string | null;
-  inversionTotal: number | null; inversionPeriodo: string | null;
+  inversionTotal: number | null; inversionPeriodo: string | null; videos?: number; presentaciones?: number;
 }
 function Propuestas() {
   const { datos, error, recargar } = useDatos<{ base: string; tipos: TipoPropuesta[]; lista: PropuestaFila[] }>("/central/portal/propuestas");
@@ -962,7 +962,9 @@ function Propuestas() {
               <tr key={p.id}>
                 <td><b>{p.nombre || "Sin nombre"}</b>{p.telefono && <div className="suave pequeno mono">{p.telefono}</div>}{p.correo && <div className="suave pequeno">{p.correo}</div>}{p.nota && <div className="suave pequeno">{p.nota}</div>}</td>
                 <td>{nombreTipo(p.edicion)}{p.inversionTotal != null && <div className="suave pequeno">{`RD$ ${p.inversionTotal.toLocaleString("es-DO")} ${p.inversionPeriodo === "Mensual" ? "al mes" : p.inversionPeriodo === "Anual" ? "al año" : "pago único"}`}</div>}</td>
-                <td><span className={"pastilla " + c}>{t}</span>{p.ultimaVisita && <div className="suave pequeno">Vista {hace(p.ultimaVisita)}</div>}</td>
+                <td><span className={"pastilla " + c}>{t}</span>{p.ultimaVisita && <div className="suave pequeno">Vista {hace(p.ultimaVisita)}</div>}
+                  {(p.videos ?? 0) > 0 && <div className="suave pequeno">🎬 Vio el video{p.videos! > 1 ? ` (${p.videos} veces)` : ""}</div>}
+                  {(p.presentaciones ?? 0) > 0 && <div className="suave pequeno">📊 Abrió la presentación{p.presentaciones! > 1 ? ` (${p.presentaciones} veces)` : ""}</div>}</td>
                 <td className="der">{p.visitas}</td><td className="der">{p.contactos}</td>
                 <td className="suave pequeno">{hace(p.creadaEn)}</td>
                 <td className="der">

@@ -37,10 +37,10 @@ Con ${p.nombre} usted puede:
 ${[...p.viñetas, "Manejar su negocio desde donde esté: revise su inventario y sus ventas desde el celular o la computadora, todo en uno"].map((v) => `✅ ${v}`).join("\n")}
 
 🎬 Vea el video (1 minuto):
-${VIDEO}
+{video}
 
 📊 Presentación con planes y precios:
-${PRESENTACION}
+{presentacion}
 
 🌐 Conozca nuestros demás productos (FumiPOS y Prezcio):
 ${WEB}
@@ -58,7 +58,7 @@ export async function rutasPropuestas(app: FastifyInstance) {
     const c = (await pool.query<{ nombre: string | null }>("SELECT contacto_nombre AS nombre FROM portal_config WHERE id = 1")).rows[0];
     const lista = (await pool.query(
       `SELECT id, edicion, nombre, telefono, correo, nota, creada_en AS "creadaEn", enviada_en AS "enviadaEn", visitas,
-              primera_visita AS "primeraVisita", ultima_visita AS "ultimaVisita", contactos, ultimo_contacto AS "ultimoContacto", mensaje,
+              primera_visita AS "primeraVisita", ultima_visita AS "ultimaVisita", contactos, ultimo_contacto AS "ultimoContacto", mensaje, videos, presentaciones,
               (inversion->>'total')::float AS "inversionTotal", inversion->>'periodo' AS "inversionPeriodo"
          FROM portal_propuestas ORDER BY creada_en DESC LIMIT 200`)).rows;
     const contacto = c?.nombre || "nuestro equipo";
@@ -94,7 +94,8 @@ export async function rutasPropuestas(app: FastifyInstance) {
     const conNombre = b.nombre ? b.mensaje.replaceAll("{nombre}", b.nombre) : b.mensaje.replace(/ ?\{nombre\}/g, "");
     // El enlace propio solo va si el mensaje lo pide con {link}, o si lleva «Su inversión», que se ve en esa página.
     // {contactar}: enlace limpio (sin espacios, WhatsApp lo corta en la coma) que lleva al WhatsApp de ventas y cuenta «Pidió hablar».
-    const mensaje = conNombre.replaceAll("{link}", link).replaceAll("{contactar}", `${baseUrl(req.headers)}/propuesta/contactar?i=${id}`) + (b.mensaje.includes("{link}") || !inversion ? "" : `\n\n💰 Su inversión, con el precio desglosado:\n${link}`);
+    const mensaje = conNombre.replaceAll("{link}", link).replaceAll("{contactar}", `${baseUrl(req.headers)}/propuesta/contactar?i=${id}`)
+      .replaceAll("{video}", `${baseUrl(req.headers)}/propuesta/ir?i=${id}&a=video`).replaceAll("{presentacion}", `${baseUrl(req.headers)}/propuesta/ir?i=${id}&a=presentacion`) + (b.mensaje.includes("{link}") || !inversion ? "" : `\n\n💰 Su inversión, con el precio desglosado:\n${link}`);
     await pool.query(
       "INSERT INTO portal_propuestas (id, edicion, nombre, telefono, correo, nota, mensaje, creada_por, inversion) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)",
       [id, b.edicion, b.nombre, tel, b.correo || null, b.nota ?? null, mensaje, usuarioDe(req), inversion ? JSON.stringify(inversion) : null]);
@@ -138,6 +139,18 @@ export async function rutasPropuestas(app: FastifyInstance) {
     const base = baseUrl(req.headers);
     const html = tipo ? paginaPropuesta(tipo, para, i ?? null, !!c?.w, inversion) : paginaIndice();
     return rep.type("text/html; charset=utf-8").header("cache-control", "no-store").send(html.replaceAll("__BASE__", base));
+  });
+
+  /** Video y presentación del mensaje: cuenta la apertura (no la vista previa de WhatsApp) y lleva al archivo. */
+  app.get("/propuesta/ir", async (req, rep) => {
+    const q = z.object({ i: uuid.optional(), a: z.enum(["video", "presentacion"]).default("video") }).safeParse(req.query);
+    const a = q.success ? q.data.a : "video";
+    const i = q.success ? q.data.i : undefined;
+    if (i && !BOT.test(String(req.headers["user-agent"] ?? ""))) {
+      const col = a === "video" ? "videos" : "presentaciones";
+      await pool.query(`UPDATE portal_propuestas SET ${col} = ${col} + 1, visitas = visitas + 1, primera_visita = COALESCE(primera_visita, now()), ultima_visita = now() WHERE id = $1`, [i]).catch(() => {});
+    }
+    return rep.redirect(a === "video" ? VIDEO : PRESENTACION);
   });
 
   /** «Hablar con nosotros»: cuenta el interés del prospecto y lo lleva al WhatsApp del proveedor. */
