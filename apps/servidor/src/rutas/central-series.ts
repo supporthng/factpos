@@ -55,7 +55,7 @@ export async function rutasCentralSeries(app: FastifyInstance) {
    */
   app.post("/central/series/:id/extender", async (req) => {
     const { id } = z.object({ id: uuid }).parse(req.params);
-    const b = z.object({ meses: z.coerce.number().int().min(1).max(60), nota: z.string().trim().max(200).optional() }).parse(req.body);
+    const b = z.object({ meses: z.coerce.number().int().min(1).max(60), nota: z.string().trim().max(200).optional(), ventaId: uuid.optional() }).parse(req.body);
     const usuario = uuid.safeParse(req.headers["x-usuario-id"]);
     return enTransaccion(async (c) => {
       const s = (await c.query<{ sucursal_id: string; devuelta_en: string | null; garantia_hasta: string | null }>(
@@ -65,11 +65,19 @@ export async function rutasCentralSeries(app: FastifyInstance) {
       const permitidas = sucursalesDe(req);
       if (permitidas && !permitidas.includes(s.sucursal_id)) throw new ErrorNegocio("No tiene acceso a esa sucursal", 403);
       if (s.devuelta_en) throw new ErrorNegocio("Esa pieza fue devuelta (factura anulada): no se extiende su garantía");
+      if (b.ventaId) { // la factura con que se cobró la garantía: de esta empresa, de una sucursal a la que tiene acceso y no anulada
+        const v = (await c.query<{ sucursal_id: string; anulada: boolean }>(
+          `SELECT v.sucursal_id, EXISTS (SELECT 1 FROM ventas n WHERE n.venta_origen_id = v.id AND NOT n.parcial AND n.tipo_documento IN ('E34','ANU')) AS anulada
+             FROM ventas v JOIN sucursales su ON su.id = v.sucursal_id WHERE v.id = $1 AND su.empresa_id = $2`, [b.ventaId, empresaDe(req)])).rows[0];
+        if (!v) throw new ErrorNegocio("Factura no encontrada", 404);
+        if (permitidas && !permitidas.includes(v.sucursal_id)) throw new ErrorNegocio("No tiene acceso a esa sucursal", 403);
+        if (v.anulada) throw new ErrorNegocio("Esa factura está anulada: elija otra");
+      }
       const f = (await c.query<{ desde: string; hasta: string }>(
         `WITH base AS (SELECT GREATEST(COALESCE($1::date, '0001-01-01'::date), (now() AT TIME ZONE 'America/Santo_Domingo')::date) AS d)
          SELECT d::text AS desde, (d + make_interval(months => $2))::date::text AS hasta FROM base`, [s.garantia_hasta, b.meses])).rows[0]!;
-      await c.query("INSERT INTO garantia_extensiones (id, serie_id, meses, desde, hasta, nota, usuario_id) VALUES ($1,$2,$3,$4,$5,$6,$7)",
-        [uuidv7(), id, b.meses, f.desde, f.hasta, b.nota ?? null, usuario.success ? usuario.data : null]);
+      await c.query("INSERT INTO garantia_extensiones (id, serie_id, meses, desde, hasta, nota, usuario_id, venta_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        [uuidv7(), id, b.meses, f.desde, f.hasta, b.nota ?? null, usuario.success ? usuario.data : null, b.ventaId ?? null]);
       await c.query("UPDATE series_producto SET garantia_hasta = $2 WHERE id = $1", [id, f.hasta]);
       return { garantiaHasta: f.hasta };
     });
@@ -79,9 +87,11 @@ export async function rutasCentralSeries(app: FastifyInstance) {
   app.get("/central/series/:id/extensiones", async (req) => {
     const { id } = z.object({ id: uuid }).parse(req.params);
     const r = await pool.query(
-      `SELECT g.id, g.meses, g.desde::text, g.hasta::text, g.nota, g.creada_en AS "creadaEn", u.nombre AS usuario
+      `SELECT g.id, g.meses, g.desde::text, g.hasta::text, g.nota, g.creada_en AS "creadaEn", u.nombre AS usuario,
+              COALESCE(d.encf, fv.numero_documento) AS factura
          FROM garantia_extensiones g JOIN series_producto sp ON sp.id = g.serie_id JOIN productos p ON p.id = sp.producto_id
          LEFT JOIN usuarios u ON u.id = g.usuario_id
+         LEFT JOIN ventas fv ON fv.id = g.venta_id LEFT JOIN ecf_documentos d ON d.venta_id = g.venta_id
         WHERE g.serie_id = $1 AND p.empresa_id = $2 AND ($3::uuid[] IS NULL OR sp.sucursal_id = ANY($3::uuid[])) ORDER BY g.creada_en DESC`,
       [id, empresaDe(req), sucursalesDe(req) ?? null]);
     return r.rows;

@@ -68,10 +68,20 @@ function Extender({ fila, onCerrar, onListo }: { fila: Fila; onCerrar: () => voi
   const [nota, setNota] = useState("");
   const [msg, setMsg] = useState("");
   const [guardando, setGuardando] = useState(false);
-  const hist = useDatos<{ id: string; meses: number; desde: string; hasta: string; nota: string | null; usuario: string | null }[]>(`/central/series/${fila.id}/extensiones`);
+  // Factura con que se cobró la garantía (opcional): se busca por comprobante, número o cliente
+  interface Fac { id: string; numero: number; comprobante: string | null; total: string; fecha: string; cliente: string | null; anulada: boolean }
+  const [busca, setBusca] = useState("");
+  const [facturas, setFacturas] = useState<Fac[]>([]);
+  const [factura, setFactura] = useState<Fac | null>(null);
+  useEffect(() => {
+    if (busca.trim().length < 2) { setFacturas([]); return; }
+    const t = setTimeout(() => api<Fac[]>(`/central/facturas?${new URLSearchParams({ q: busca.trim(), estado: "EMITIDA" })}`).then((r) => setFacturas(r.slice(0, 8))).catch(() => setFacturas([])), 350);
+    return () => clearTimeout(t);
+  }, [busca]);
+  const hist = useDatos<{ id: string; meses: number; desde: string; hasta: string; nota: string | null; usuario: string | null; factura?: string | null }[]>(`/central/series/${fila.id}/extensiones`);
   const guardar = async () => {
     setGuardando(true); setMsg("");
-    try { await api(`/central/series/${fila.id}/extender`, { cuerpo: { meses: Number(meses), ...(nota.trim() ? { nota: nota.trim() } : {}) } }); onListo(); }
+    try { await api(`/central/series/${fila.id}/extender`, { cuerpo: { meses: Number(meses), ...(nota.trim() ? { nota: nota.trim() } : {}), ...(factura ? { ventaId: factura.id } : {}) } }); onListo(); }
     catch (e) { setMsg((e as Error).message); } finally { setGuardando(false); }
   };
   return (
@@ -82,10 +92,25 @@ function Extender({ fila, onCerrar, onListo }: { fila: Fila; onCerrar: () => voi
         <Aviso texto={msg} />
         <label className="campo"><span>Meses que se agregan</span>
           <select value={meses} onChange={(e) => setMeses(e.target.value)}>{[6, 12, 18, 24, 36, 48, 60].map((m) => <option key={m} value={m}>{m} meses</option>)}</select></label>
-        <label className="campo"><span>Nota (factura o recibo con que se cobró)</span><input value={nota} maxLength={200} onChange={(e) => setNota(e.target.value)} /></label>
-        <p className="suave pequeno">Si la garantía sigue vigente, los meses se suman a su vencimiento; si ya venció, se cuentan desde hoy. Cobre la garantía extendida en una factura aparte (como un servicio).</p>
+        <div className="campo">
+          <span>Factura con que se cobró (opcional)</span>
+          {factura ? (
+            <div className="fila-acciones"><b>{factura.comprobante ?? `Factura ${factura.numero}`}</b><span className="suave">{factura.cliente ?? "Sin cliente"}</span>
+              <button className="enlace" onClick={() => { setFactura(null); setBusca(""); }}>Quitar</button></div>
+          ) : (
+            <>
+              <input value={busca} placeholder="Comprobante, número o cliente" onChange={(e) => setBusca(e.target.value)} />
+              {facturas.map((f) => (
+                <button key={f.id} className="enlace" style={{ display: "block", textAlign: "left" }} onClick={() => { setFactura(f); setBusca(""); setFacturas([]); }}>
+                  {f.comprobante ?? `Factura ${f.numero}`} · {f.cliente ?? "Sin cliente"} · {fecha(f.fecha)} · {Number(f.total).toLocaleString("es-DO", { minimumFractionDigits: 2 })}
+                </button>))}
+            </>
+          )}
+        </div>
+        <label className="campo"><span>Nota (opcional)</span><input value={nota} maxLength={200} onChange={(e) => setNota(e.target.value)} /></label>
+        <p className="suave pequeno">Si la garantía sigue vigente, los meses se suman a su vencimiento; si ya venció, se cuentan desde hoy. Cobre la garantía extendida en una factura aparte (como un servicio) y ligue esa factura aquí.</p>
         {!!hist.datos?.length && (
-          <div className="suave pequeno">Extensiones anteriores: {hist.datos.map((h) => `${h.meses} meses (hasta ${fecha(h.hasta + "T12:00:00")})${h.nota ? ` · ${h.nota}` : ""}`).join(" | ")}</div>
+          <div className="suave pequeno">Extensiones anteriores: {hist.datos.map((h) => `${h.meses} meses (hasta ${fecha(h.hasta + "T12:00:00")})${h.factura ? ` · factura ${h.factura}` : ""}${h.nota ? ` · ${h.nota}` : ""}`).join(" | ")}</div>
         )}
         <div className="fila-acciones" style={{ marginTop: 12, justifyContent: "flex-end" }}>
           <button className="boton" onClick={onCerrar} disabled={guardando}>Cerrar</button>
