@@ -36,7 +36,7 @@ export function Cotizaciones() {
   if (abierta) return <Editor id={abierta === "nueva" ? null : abierta} onCerrar={() => { setAbierta(null); setRecarga((x) => x + 1); }} />;
   return (
     <>
-      <Encabezado titulo="Cotizaciones" descripcion="Prepare la cotización con los precios del cliente y envíela por correo.">
+      <Encabezado titulo="Cotizaciones" descripcion="Prepare la cotización con los precios del cliente y envíela por correo o WhatsApp.">
         {edita && <button className="boton primario" onClick={() => setAbierta("nueva")}>Nueva cotización</button>}
       </Encabezado>
       <div className="fila-acciones" style={{ marginBottom: 12 }}>
@@ -152,6 +152,15 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
     notas: cab.notas || null, condiciones: cab.condiciones || null,
     lineas: lineas.map((l) => ({ presentacionId: l.presentacionId, descripcion: l.descripcion, cantidad: l.cantidad, precio: l.precio, incluyeItbis: l.incluyeItbis, tasaItbis: l.tasaItbis, descuento: l.descuento })),
   });
+  /** Abre WhatsApp con la cotización escrita (número, piezas, total y vigencia). Sin teléfono, WhatsApp deja escoger el contacto. */
+  const porWhatsApp = () => {
+    const d = cab.clienteTelefono.replace(/\D/g, "");
+    const max = 25;
+    const piezas = lineas.slice(0, max).map((l, i) => `${i + 1}. ${l.descripcion} × ${l.cantidad} — ${rd(calc[i]?.total ?? 0)}`);
+    if (lineas.length > max) piezas.push(`… y ${lineas.length - max} más`);
+    const texto = [`Hola${cab.clienteNombre ? `, ${cab.clienteNombre}` : ""}. Le enviamos su cotización ${numero ? codigo(numero) : ""}:`.replace(" :", ":"), "", ...piezas, "", `Total: ${rd(total)}`, `Válida hasta el ${fechaCorta(cab.vence)}.`, "", "Quedamos atentos a sus comentarios."].join("\n");
+    window.open(`https://wa.me/${d.length >= 10 ? (d.length === 10 ? "1" + d : d) : ""}?text=${encodeURIComponent(texto)}`, "_blank", "noopener");
+  };
   const guardar = async (): Promise<string | null> => {
     setGuardando(true); setMsg(""); setOk("");
     try {
@@ -207,6 +216,7 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
       <Encabezado titulo={numero ? `Cotización ${codigo(numero)}` : "Nueva cotización"} descripcion={estado !== "BORRADOR" ? `Estado: ${ETIQUETA[estado]}${det.datos?.enviadaA?.length ? ` · enviada a ${det.datos.enviadaA.join(", ")}` : ""}` : undefined}>
         {id && <button className="boton" onClick={imprimir} disabled={!lineas.length}>Imprimir / PDF</button>}
         {id && edita && <button className="boton" disabled={!valida} onClick={() => setCorreo({ para: cab.clienteCorreo, mensaje: "" })}>Enviar por correo</button>}
+        {id && edita && <button className="boton" disabled={!valida} onClick={porWhatsApp}>Enviar por WhatsApp</button>}
         {!bloqueada && <button className="boton primario" disabled={!valida || guardando} onClick={() => void guardar()}>{guardando ? "Guardando…" : "Guardar"}</button>}
       </Encabezado>
       {det.datos?.pedidoSolicitadoEn && !det.datos.pedidoId && (
