@@ -6,9 +6,9 @@ const leer = (ruta: string) => readFileSync(new URL(ruta, import.meta.url), "utf
 
 // Garantía extendida: solo mueblería la ofrece en pantalla, cada extensión queda registrada y no se toca el camino de ventas.
 describe("garantía extendida", () => {
-  it("extender pide el permiso de facturas; leer basta con la sesión", () => {
+  it("extender y ver las extensiones piden el permiso de facturas (igual que toda la pantalla de series)", () => {
     expect(permisoDeRuta("POST", "/central/series/abc/extender")).toBe("admin.facturas");
-    expect(permisoDeRuta("GET", "/central/series/abc/extensiones")).toBeNull();
+    expect(permisoDeRuta("GET", "/central/series/abc/extensiones")).toBe("admin.facturas");
   });
   it("la migración crea una tabla nueva y no altera las existentes", () => {
     const sql = leer("../../../db/migrations/0176_garantia_extendida.sql");
