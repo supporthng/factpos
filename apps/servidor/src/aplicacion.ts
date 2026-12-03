@@ -78,6 +78,7 @@ import { rutasCentralBoutique } from "./rutas/central-boutique.js";
 import { rutasComisiones } from "./rutas/comision.js";
 import { rutasCentralCobranza } from "./rutas/central-cobranza.js";
 import { rutasCentralApartados } from "./rutas/central-apartados.js";
+import { rutasCentralOrdenesCompra } from "./rutas/central-ordenes-compra.js";
 import { rutasCentralColecciones } from "./rutas/central-colecciones.js";
 import { rutasCentralCobrador } from "./rutas/central-cobrador.js";
 import { rutasCentralRutasCobro } from "./rutas/central-rutas-cobro.js";
@@ -354,6 +355,7 @@ export async function crearApp() {
     await app.register(rutasComisiones);
     await app.register(rutasCentralCobranza);
     await app.register(rutasCentralApartados);
+    await app.register(rutasCentralOrdenesCompra);
     await app.register(rutasCentralColecciones);
     await app.register(rutasCentralCobrador);
     await app.register(rutasCentralRutasCobro);
