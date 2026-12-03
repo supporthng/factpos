@@ -3,6 +3,7 @@ import { z } from "zod";
 import { uuidv7 } from "@factpos/compartido";
 import { pool, enTransaccion, ErrorNegocio } from "../db.js";
 import { sucursalesDe } from "../sesion.js";
+import { apartadoDe } from "./ventas.js";
 
 /**
  * Órdenes de compra a proveedores (mueblería): lo que se le pide al proveedor, con la fecha en que se espera.
@@ -96,6 +97,48 @@ export async function rutasCentralOrdenesCompra(app: FastifyInstance) {
         ORDER BY p.nombre`,
       [q.sucursalId, empresaDe(req), q.excluirOrden ?? null]);
     return r.rows;
+  });
+
+  /**
+   * ¿Cuándo se puede entregar? Por pieza: «EXISTENCIA» si alcanza con lo disponible (existencia menos lo apartado), «EN_CAMINO» con la fecha
+   * estimada de la orden abierta con que alcanzaría, o «SIN_PEDIR» si ni con lo que viene en órdenes abiertas alcanza.
+   * `items` = presentacionId:cantidad separados por coma. Solo lee.
+   */
+  app.get("/central/ordenes-compra/disponibilidad", async (req) => {
+    const q = z.object({ sucursalId: uuid, items: z.string().max(3000) }).parse(req.query);
+    await sucursalPermitida(req, q.sucursalId);
+    const pedidos = q.items.split(",").slice(0, 50).map((s) => s.split(":")).filter((p) => p.length === 2)
+      .map(([id, c]) => ({ presentacionId: uuid.parse(id), cantidad: Number(c) })).filter((x) => x.cantidad > 0);
+    if (!pedidos.length) return [];
+    const info = await pool.query<{ presentacionId: string; productoId: string; factor: number; tipo: string; existencia: number }>(
+      `SELECT pr.id AS "presentacionId", p.id AS "productoId", pr.factor::float AS factor, p.tipo,
+              COALESCE((SELECT SUM(x.cantidad) FROM existencias x JOIN almacenes a ON a.id = x.almacen_id WHERE x.producto_id = p.id AND a.sucursal_id = $2), 0)::float AS existencia
+         FROM presentaciones pr JOIN productos p ON p.id = pr.producto_id WHERE pr.id = ANY($1::uuid[]) AND p.empresa_id = $3`,
+      [pedidos.map((p) => p.presentacionId), q.sucursalId, empresaDe(req)]);
+    const porPres = new Map(info.rows.map((x) => [x.presentacionId, x]));
+    const productos = [...new Set(info.rows.map((x) => x.productoId))];
+    const venidas = await pool.query<{ productoId: string; base: number; fecha: string | null; numero: string }>(
+      `SELECT pr.producto_id AS "productoId", ((i.cantidad - i.recibido) * pr.factor)::float AS base, to_char(o.fecha_estimada,'YYYY-MM-DD') AS fecha, o.numero
+         FROM ordenes_compra o JOIN ordenes_compra_items i ON i.orden_id = o.id JOIN presentaciones pr ON pr.id = i.presentacion_id
+        WHERE o.sucursal_id = $1 AND o.estado IN ('ENVIADA','PARCIAL') AND i.recibido < i.cantidad AND pr.producto_id = ANY($2::uuid[])
+        ORDER BY o.fecha_estimada NULLS LAST, o.numero`, [q.sucursalId, productos]);
+    const reservado = new Map<string, number>();
+    for (const pid of productos) reservado.set(pid, (await apartadoDe(pool, q.sucursalId, pid)).toNumber());
+    const usado = new Map<string, number>(); // varias líneas del mismo producto comparten lo disponible
+    return pedidos.map((p) => {
+      const i = porPres.get(p.presentacionId);
+      if (!i || i.tipo !== "INVENTARIABLE") return { presentacionId: p.presentacionId, estado: "EXISTENCIA" as const, fecha: null, orden: null, faltante: 0 };
+      const necesita = p.cantidad * i.factor + (usado.get(i.productoId) ?? 0);
+      usado.set(i.productoId, necesita);
+      const libre = Math.max(0, i.existencia - (reservado.get(i.productoId) ?? 0));
+      if (libre >= necesita) return { presentacionId: p.presentacionId, estado: "EXISTENCIA" as const, fecha: null, orden: null, faltante: 0 };
+      let acumulado = libre;
+      for (const v of venidas.rows.filter((x) => x.productoId === i.productoId)) {
+        acumulado += v.base;
+        if (acumulado >= necesita) return { presentacionId: p.presentacionId, estado: "EN_CAMINO" as const, fecha: v.fecha, orden: `OC-${String(v.numero).padStart(4, "0")}`, faltante: 0 };
+      }
+      return { presentacionId: p.presentacionId, estado: "SIN_PEDIR" as const, fecha: null, orden: null, faltante: Math.ceil((necesita - acumulado) / i.factor) };
+    });
   });
 
   app.get("/central/ordenes-compra/:id", async (req) => {

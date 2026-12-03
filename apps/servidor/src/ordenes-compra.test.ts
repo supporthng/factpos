@@ -34,6 +34,13 @@ describe("órdenes de compra a proveedores", () => {
     expect(bloque).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b/i);
     expect(permisoDeRuta("GET", "/central/ordenes-compra/por-pedir")).toBeNull();
   });
+  it("la fecha de entrega estimada solo lee y no reserva nada", () => {
+    const ts = leer("./rutas/central-ordenes-compra.ts");
+    const bloque = ts.slice(ts.indexOf('"/central/ordenes-compra/disponibilidad"'), ts.indexOf('app.get("/central/ordenes-compra/:id"'));
+    expect(bloque.length).toBeGreaterThan(500);
+    expect(bloque).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b/i);
+    expect(permisoDeRuta("GET", "/central/ordenes-compra/disponibilidad")).toBeNull();
+  });
   it("registrar la recepción usa la compra normal (entra al inventario por Compras) y luego la vincula", () => {
     const tsx = leer("../../admin/src/paginas/OrdenesCompra.tsx");
     expect(tsx).toMatch(/"\/central\/compras"/);
