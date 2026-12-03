@@ -885,7 +885,8 @@ function Propuestas() {
       setEnlace({ link: r.link, whatsapp: wa, mensaje: r.mensaje });
       window.open(wa, "_blank", "noopener");
       await api(`/central/portal/propuestas/${r.id}/enviada`, { cuerpo: {} });
-      setMsg({ t: r.whatsapp ? `Se abrió WhatsApp con la propuesta para ${nombre}. Pulse «Enviar» allí.` : `Se abrió WhatsApp con la propuesta para ${nombre}: elija el contacto y pulse «Enviar».`, tipo: "ok" });
+      const para = nombre.trim() ? ` para ${nombre.trim()}` : "";
+      setMsg({ t: r.whatsapp ? `Se abrió WhatsApp con la propuesta${para}. Pulse «Enviar» allí.` : `Se abrió WhatsApp con la propuesta${para}: elija el contacto y pulse «Enviar».`, tipo: "ok" });
       setNombre(""); setTel(""); setCorreo(""); setNota(""); await recargar();
     } catch (e) { setMsg({ t: (e as Error).message, tipo: "error" }); }
     finally { setTrabajando(false); }
@@ -895,7 +896,7 @@ function Propuestas() {
   };
   const reenviar = (p: PropuestaFila) => p.telefono && p.mensaje && window.open(`https://wa.me/${p.telefono}?text=${encodeURIComponent(p.mensaje)}`, "_blank", "noopener");
   const quitar = async (p: PropuestaFila) => {
-    if (!confirm(`¿Quitar la propuesta de ${p.nombre}? Su enlace dejará de funcionar.`)) return;
+    if (!confirm(`¿Quitar la propuesta de ${p.nombre || "este contacto"}? Su enlace dejará de funcionar.`)) return;
     try { await api(`/central/portal/propuestas/${p.id}`, { metodo: "DELETE" }); await recargar(); } catch (e) { setMsg({ t: (e as Error).message, tipo: "error" }); }
   };
   const estado = (p: PropuestaFila) => p.contactos > 0 ? ["Pidió hablar", "ok"] : p.visitas > 0 ? ["La vio", "aviso"] : p.enviadaEn ? ["Enviada", ""] : ["Sin enviar", ""];
@@ -924,7 +925,7 @@ function Propuestas() {
           ))}
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
-          <label className="campo"><span>Nombre o negocio</span><input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Mueblería Los Pinos" /></label>
+          <label className="campo"><span>Nombre o negocio <em className="suave">(opcional)</em></span><input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Mueblería Los Pinos" /></label>
           <label className="campo"><span>WhatsApp <em className="suave">(opcional: sin número, usted elige el contacto)</em></span><input inputMode="numeric" value={tel} onChange={(e) => setTel(e.target.value.replace(/[^\d+\s-]/g, ""))} placeholder="18095551234" /></label>
           <label className="campo"><span>Correo <em className="suave">(opcional)</em></span><input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="contacto@negocio.com" /></label>
           <label className="campo"><span>Nota interna <em className="suave">(opcional)</em></span><input value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Lo conocí en la feria" /></label>
@@ -944,7 +945,7 @@ function Propuestas() {
         <label className="campo"><span>Mensaje <em className="suave">({"{nombre}"} y {"{link}"} se completan solos)</em></span>
           <textarea rows={10} value={texto} onChange={(e) => setMensaje(e.target.value)} style={{ width: "100%", fontFamily: "inherit" }} /></label>
         <div className="en-linea">
-          <button className="boton primario" disabled={trabajando || nombre.trim().length < 2 || texto.trim().length < 10} onClick={crear}>
+          <button className="boton primario" disabled={trabajando || texto.trim().length < 10} onClick={crear}>
             {trabajando ? "Preparando…" : "Enviar por WhatsApp"}
           </button>
           {mensaje != null && <button className="boton fantasma" onClick={() => setMensaje(null)}>Restaurar mensaje</button>}
@@ -958,7 +959,7 @@ function Propuestas() {
           <tbody>
             {(datos?.lista ?? []).map((p) => { const [t, c] = estado(p); return (
               <tr key={p.id}>
-                <td><b>{p.nombre}</b>{p.telefono && <div className="suave pequeno mono">{p.telefono}</div>}{p.correo && <div className="suave pequeno">{p.correo}</div>}{p.nota && <div className="suave pequeno">{p.nota}</div>}</td>
+                <td><b>{p.nombre || "Sin nombre"}</b>{p.telefono && <div className="suave pequeno mono">{p.telefono}</div>}{p.correo && <div className="suave pequeno">{p.correo}</div>}{p.nota && <div className="suave pequeno">{p.nota}</div>}</td>
                 <td>{nombreTipo(p.edicion)}{p.inversionTotal != null && <div className="suave pequeno">{`RD$ ${p.inversionTotal.toLocaleString("es-DO")} ${p.inversionPeriodo === "Mensual" ? "al mes" : p.inversionPeriodo === "Anual" ? "al año" : "pago único"}`}</div>}</td>
                 <td><span className={"pastilla " + c}>{t}</span>{p.ultimaVisita && <div className="suave pequeno">Vista {hace(p.ultimaVisita)}</div>}</td>
                 <td className="der">{p.visitas}</td><td className="der">{p.contactos}</td>
