@@ -53,9 +53,10 @@ export async function rutasComisiones(app: FastifyInstance) {
     const [cfg, v] = await Promise.all([
       pool.query("SELECT porcentaje_defecto::text AS p FROM comision_config WHERE empresa_id = $1", [e]),
       pool.query(
-        `SELECT u.id AS "usuarioId", u.nombre, u.activo, cv.porcentaje::text AS porcentaje
+        `SELECT u.id AS "usuarioId", u.nombre, u.activo, cv.porcentaje::text AS porcentaje, cm.meta_mensual::text AS meta
            FROM usuarios u JOIN roles r ON r.id = u.rol_id LEFT JOIN comision_vendedores cv ON cv.empresa_id = u.empresa_id AND cv.usuario_id = u.id
-          WHERE u.empresa_id = $1 AND (('admin.vender' = ANY(r.permisos) AND u.activo) OR cv.usuario_id IS NOT NULL OR EXISTS (SELECT 1 FROM comisiones c WHERE c.vendedor_id = u.id))
+           LEFT JOIN comision_metas cm ON cm.empresa_id = u.empresa_id AND cm.usuario_id = u.id
+          WHERE u.empresa_id = $1 AND (('admin.vender' = ANY(r.permisos) AND u.activo) OR cv.usuario_id IS NOT NULL OR cm.usuario_id IS NOT NULL OR EXISTS (SELECT 1 FROM comisiones c WHERE c.vendedor_id = u.id))
           ORDER BY u.nombre`, [e]),
     ]);
     return { porcentajeDefecto: cfg.rows[0]?.p ?? "0.00", vendedores: v.rows };
@@ -65,13 +66,23 @@ export async function rutasComisiones(app: FastifyInstance) {
     const e = empresaDe(req);
     const b = z.object({
       porcentajeDefecto: z.coerce.number().min(0).max(100),
-      vendedores: z.array(z.object({ usuarioId: uuid, porcentaje: z.coerce.number().min(0).max(100).nullable() })).max(500),
+      vendedores: z.array(z.object({ usuarioId: uuid, porcentaje: z.coerce.number().min(0).max(100).nullable(), meta: z.coerce.number().min(0).max(999999999).nullable().optional() })).max(500),
     }).parse(req.body);
     await enTransaccion(async (c) => {
       await c.query(
         `INSERT INTO comision_config (empresa_id, porcentaje_defecto) VALUES ($1,$2)
          ON CONFLICT (empresa_id) DO UPDATE SET porcentaje_defecto = EXCLUDED.porcentaje_defecto, actualizado_en = now()`, [e, b.porcentajeDefecto]);
       for (const v of b.vendedores) {
+        // Meta mensual de cobro (solo para ver el avance): vacía o 0 la quita; si no viene, no se toca
+        if (v.meta !== undefined) {
+          if (!v.meta) await c.query("DELETE FROM comision_metas WHERE empresa_id = $1 AND usuario_id = $2", [e, v.usuarioId]);
+          else {
+            if (!(await c.query("SELECT 1 FROM usuarios WHERE id = $1 AND empresa_id = $2", [v.usuarioId, e])).rowCount) throw new ErrorNegocio("Vendedor no válido", 404);
+            await c.query(
+              `INSERT INTO comision_metas (empresa_id, usuario_id, meta_mensual) VALUES ($1,$2,$3)
+               ON CONFLICT (empresa_id, usuario_id) DO UPDATE SET meta_mensual = EXCLUDED.meta_mensual`, [e, v.usuarioId, v.meta]);
+          }
+        }
         if (v.porcentaje === null) await c.query("DELETE FROM comision_vendedores WHERE empresa_id = $1 AND usuario_id = $2", [e, v.usuarioId]);
         else {
           if (!(await c.query("SELECT 1 FROM usuarios WHERE id = $1 AND empresa_id = $2", [v.usuarioId, e])).rowCount) throw new ErrorNegocio("Vendedor no válido", 404);
@@ -91,6 +102,21 @@ export async function rutasComisiones(app: FastifyInstance) {
     if (q.hasta) { params.push(q.hasta); cond.push(`(c.creado_en AT TIME ZONE '${RD}')::date <= $${params.length}`); }
     return cond.length ? ` AND ${cond.join(" AND ")}` : "";
   };
+
+  /** Avance del mes de cada vendedor con meta: lo cobrado de sus facturas frente a la meta, y cuánto se esperaría llevar a hoy (ritmo parejo). */
+  app.get("/central/comisiones/metas", async (req) => {
+    const r = await pool.query(
+      `SELECT cm.usuario_id AS "vendedorId", u.nombre AS vendedor, cm.meta_mensual::float AS meta,
+              COALESCE((SELECT SUM(c.cobrado) FROM comisiones c
+                         WHERE c.empresa_id = cm.empresa_id AND c.vendedor_id = cm.usuario_id AND NOT ${ANULADA}
+                           AND (c.creado_en AT TIME ZONE '${RD}') >= date_trunc('month', now() AT TIME ZONE '${RD}')), 0)::float AS cobrado,
+              (EXTRACT(day FROM (now() AT TIME ZONE '${RD}'))::numeric
+                / EXTRACT(day FROM (date_trunc('month', now() AT TIME ZONE '${RD}') + interval '1 month - 1 day'))::numeric)::float AS "avanceMes"
+         FROM comision_metas cm JOIN usuarios u ON u.id = cm.usuario_id WHERE cm.empresa_id = $1 ORDER BY u.nombre`, [empresaDe(req)]);
+    return r.rows.map((x: { meta: number; cobrado: number; avanceMes: number }) => ({
+      ...x, cumplimiento: x.meta > 0 ? Math.round((x.cobrado / x.meta) * 1000) / 10 : 0, esperado: Math.round(x.meta * x.avanceMes * 100) / 100,
+    }));
+  });
 
   /** Por vendedor: lo cobrado, la comisión generada y lo que está por pagar */
   app.get("/central/comisiones/resumen", async (req) => {
