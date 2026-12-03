@@ -27,7 +27,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 /** Material de ventas que acompaña cada propuesta: video, presentación y la web de Onetech con los demás productos. */
 const VIDEO = "https://www.onetechrd.com/materiales/factpos-promo.mp4";
 const PRESENTACION = "https://www.onetechrd.com/materiales/presentacion-factpos.pdf";
-const WEB = "https://www.onetechrd.com";
+const WEB = "https://www.onetechrd.com/#productos";
 
 const plantilla = (p: PropuestaTipo) => `¡Hola {nombre}! 👋 Le saluda {contacto}, de Onetech.
 
@@ -35,9 +35,6 @@ Le invito a conocer *${p.nombre}*, el sistema de punto de venta y facturación e
 
 Con ${p.nombre} usted puede:
 ${[...p.viñetas, "Manejar su negocio desde donde esté: revise su inventario y sus ventas desde el celular o la computadora, todo en uno"].map((v) => `✅ ${v}`).join("\n")}
-
-📄 Su propuesta, con todas las funciones:
-{link}
 
 🎬 Vea el video (1 minuto):
 ${VIDEO}
@@ -92,7 +89,8 @@ export async function rutasPropuestas(app: FastifyInstance) {
     const link = `${baseUrl(req.headers)}/propuesta?i=${id}`;
     // Sin nombre: «¡Hola {nombre}!» queda «¡Hola!»
     const conNombre = b.nombre ? b.mensaje.replaceAll("{nombre}", b.nombre) : b.mensaje.replace(/ ?\{nombre\}/g, "");
-    const mensaje = conNombre.replaceAll("{link}", link) + (b.mensaje.includes("{link}") ? "" : `\n\n${link}`);
+    // El enlace propio solo va si el mensaje lo pide con {link}, o si lleva «Su inversión», que se ve en esa página.
+    const mensaje = conNombre.replaceAll("{link}", link) + (b.mensaje.includes("{link}") || !inversion ? "" : `\n\n💰 Su inversión, con el precio desglosado:\n${link}`);
     await pool.query(
       "INSERT INTO portal_propuestas (id, edicion, nombre, telefono, correo, nota, mensaje, creada_por, inversion) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)",
       [id, b.edicion, b.nombre, tel, b.correo || null, b.nota ?? null, mensaje, usuarioDe(req), inversion ? JSON.stringify(inversion) : null]);
