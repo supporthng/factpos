@@ -846,7 +846,7 @@ function Propuestas() {
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" } | null>(null);
   const [trabajando, setTrabajando] = useState(false);
-  const [enlace, setEnlace] = useState<{ link: string; whatsapp: string | null } | null>(null);
+  const [enlace, setEnlace] = useState<{ link: string; whatsapp: string | null; mensaje?: string } | null>(null);
   const tipo = datos?.tipos.find((t) => t.id === tipoId);
   const texto = mensaje ?? tipo?.plantilla ?? "";
   const telValido = tel.replace(/\D/g, "").length >= 10;
@@ -855,15 +855,15 @@ function Propuestas() {
   const crear = async () => {
     setTrabajando(true); setMsg(null); setEnlace(null);
     try {
-      const r = await api<{ id: string; link: string; whatsapp: string | null }>("/central/portal/propuestas", {
+      const r = await api<{ id: string; link: string; mensaje: string; whatsapp: string | null }>("/central/portal/propuestas", {
         cuerpo: { edicion: tipoId, nombre, telefono: telValido ? tel : null, correo: correo || null, nota: nota || null, mensaje: texto },
       });
-      setEnlace({ link: r.link, whatsapp: r.whatsapp });
-      if (r.whatsapp) {
-        window.open(r.whatsapp, "_blank", "noopener");
-        await api(`/central/portal/propuestas/${r.id}/enviada`, { cuerpo: {} });
-        setMsg({ t: `Se abrió WhatsApp con la propuesta para ${nombre}. Pulse «Enviar» allí.`, tipo: "ok" });
-      } else setMsg({ t: `Propuesta creada para ${nombre}. Copie el enlace y envíelo por el medio que prefiera.`, tipo: "ok" });
+      // Sin número: WhatsApp se abre con el mensaje listo y usted elige el contacto o el grupo.
+      const wa = r.whatsapp ?? `https://wa.me/?text=${encodeURIComponent(r.mensaje)}`;
+      setEnlace({ link: r.link, whatsapp: wa, mensaje: r.mensaje });
+      window.open(wa, "_blank", "noopener");
+      await api(`/central/portal/propuestas/${r.id}/enviada`, { cuerpo: {} });
+      setMsg({ t: r.whatsapp ? `Se abrió WhatsApp con la propuesta para ${nombre}. Pulse «Enviar» allí.` : `Se abrió WhatsApp con la propuesta para ${nombre}: elija el contacto y pulse «Enviar».`, tipo: "ok" });
       setNombre(""); setTel(""); setCorreo(""); setNota(""); await recargar();
     } catch (e) { setMsg({ t: (e as Error).message, tipo: "error" }); }
     finally { setTrabajando(false); }
@@ -886,6 +886,7 @@ function Propuestas() {
         <p className="en-linea">
           <input readOnly value={enlace.link} style={{ flex: 1, minWidth: 220 }} onFocus={(e) => e.currentTarget.select()} />
           <button className="boton" onClick={() => copiar(enlace.link)}>Copiar enlace</button>
+          {enlace.mensaje && <button className="boton" onClick={async () => { try { await navigator.clipboard.writeText(enlace.mensaje!); setMsg({ t: "Mensaje copiado.", tipo: "ok" }); } catch { /* sin portapapeles */ } }}>Copiar mensaje</button>}
           {enlace.whatsapp && <a className="boton primario" href={enlace.whatsapp} target="_blank" rel="noreferrer">Abrir WhatsApp</a>}
         </p>
       )}
@@ -902,7 +903,7 @@ function Propuestas() {
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
           <label className="campo"><span>Nombre o negocio</span><input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Mueblería Los Pinos" /></label>
-          <label className="campo"><span>WhatsApp <em className="suave">(opcional)</em></span><input inputMode="numeric" value={tel} onChange={(e) => setTel(e.target.value.replace(/[^\d+\s-]/g, ""))} placeholder="18095551234" /></label>
+          <label className="campo"><span>WhatsApp <em className="suave">(opcional: sin número, usted elige el contacto)</em></span><input inputMode="numeric" value={tel} onChange={(e) => setTel(e.target.value.replace(/[^\d+\s-]/g, ""))} placeholder="18095551234" /></label>
           <label className="campo"><span>Correo <em className="suave">(opcional)</em></span><input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="contacto@negocio.com" /></label>
           <label className="campo"><span>Nota interna <em className="suave">(opcional)</em></span><input value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Lo conocí en la feria" /></label>
         </div>
@@ -910,7 +911,7 @@ function Propuestas() {
           <textarea rows={10} value={texto} onChange={(e) => setMensaje(e.target.value)} style={{ width: "100%", fontFamily: "inherit" }} /></label>
         <div className="en-linea">
           <button className="boton primario" disabled={trabajando || nombre.trim().length < 2 || texto.trim().length < 10} onClick={crear}>
-            {trabajando ? "Preparando…" : telValido ? "Enviar por WhatsApp" : "Crear enlace"}
+            {trabajando ? "Preparando…" : "Enviar por WhatsApp"}
           </button>
           {mensaje != null && <button className="boton fantasma" onClick={() => setMensaje(null)}>Restaurar mensaje</button>}
           {datos && tipo && <a className="enlace" href={`${datos.base}/propuesta?e=${tipo.slug}`} target="_blank" rel="noreferrer">Ver la propuesta de {tipo.nombre}</a>}
