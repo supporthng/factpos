@@ -146,11 +146,22 @@ export async function rutasPropuestas(app: FastifyInstance) {
     const q = z.object({ i: uuid.optional(), a: z.enum(["video", "presentacion"]).default("video") }).safeParse(req.query);
     const a = q.success ? q.data.a : "video";
     const i = q.success ? q.data.i : undefined;
-    if (i && !BOT.test(String(req.headers["user-agent"] ?? ""))) {
+    const destino = a === "video" ? VIDEO : PRESENTACION;
+    // La vista previa de WhatsApp (y otros) recibe una tarjeta con imagen y título, no el archivo: así el chat muestra la portada.
+    if (BOT.test(String(req.headers["user-agent"] ?? ""))) {
+      const t = a === "video" ? "FactPOS · Video promocional (1 minuto)" : "FactPOS · Presentación con planes y precios";
+      const d = "Punto de venta y facturación electrónica e-CF. Pruébalo gratis por 15 días.";
+      const img = a === "video" ? "https://www.onetechrd.com/materiales/factpos-video.jpg" : "https://www.onetechrd.com/materiales/presentacion-factpos.jpg";
+      return rep.type("text/html; charset=utf-8").send(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(t)}</title>
+<meta property="og:type" content="website"><meta property="og:site_name" content="FactPOS by Onetech"><meta property="og:title" content="${esc(t)}">
+<meta property="og:description" content="${esc(d)}"><meta property="og:image" content="${img}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image"><meta http-equiv="refresh" content="0;url=${destino}"></head><body><a href="${destino}">${esc(t)}</a></body></html>`);
+    }
+    if (i) {
       const col = a === "video" ? "videos" : "presentaciones";
       await pool.query(`UPDATE portal_propuestas SET ${col} = ${col} + 1, visitas = visitas + 1, primera_visita = COALESCE(primera_visita, now()), ultima_visita = now() WHERE id = $1`, [i]).catch(() => {});
     }
-    return rep.redirect(a === "video" ? VIDEO : PRESENTACION);
+    return rep.redirect(destino);
   });
 
   /** «Hablar con nosotros»: cuenta el interés del prospecto y lo lleva al WhatsApp del proveedor. */
