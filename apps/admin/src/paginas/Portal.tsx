@@ -814,7 +814,7 @@ function Invitaciones() {
           <label className="campo"><span>WhatsApp (con código de país)</span><input inputMode="numeric" value={tel} onChange={(e) => setTel(e.target.value.replace(/[^\d+\s-]/g, ""))} placeholder="18095551234" /></label>
           <label className="campo"><span>Nota interna <em className="suave">(opcional)</em></span><input value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Lo conocí en la feria" /></label>
         </div>
-        <label className="campo"><span>Mensaje <em className="suave">({"{nombre}"} y {"{link}"} se completan solos)</em></span>
+        <label className="campo"><span>Mensaje <em className="suave">({"{nombre}"} se completa solo; escriba {"{link}"} donde quiera el enlace a la propuesta)</em></span>
           <textarea rows={11} value={texto} onChange={(e) => setMensaje(e.target.value)} style={{ width: "100%", fontFamily: "inherit" }} /></label>
         <div className="en-linea">
           <button className="boton primario" disabled={trabajando || nombre.trim().length < 2 || tel.replace(/\D/g, "").length < 10 || texto.trim().length < 10} onClick={enviar}>{trabajando ? "Preparando…" : "Enviar por WhatsApp"}</button>
@@ -943,7 +943,7 @@ function Propuestas() {
             <label className="campo"><span>Licencias (una por razón social)</span><input inputMode="numeric" value={licencias} onChange={(e) => setLicencias(e.target.value.replace(/\D/g, ""))} /></label>
           </div>
         )}
-        <label className="campo"><span>Mensaje <em className="suave">({"{nombre}"} y {"{link}"} se completan solos)</em></span>
+        <label className="campo"><span>Mensaje <em className="suave">({"{nombre}"} se completa solo; escriba {"{link}"} donde quiera el enlace a la propuesta)</em></span>
           <textarea rows={10} value={texto} onChange={(e) => setMensaje(e.target.value)} style={{ width: "100%", fontFamily: "inherit" }} /></label>
         <div className="en-linea">
           <button className="boton primario" disabled={trabajando || texto.trim().length < 10} onClick={crear}>
