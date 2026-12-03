@@ -119,6 +119,7 @@ export async function rutasCentralEntregas(app: FastifyInstance) {
            e.observaciones, e.motivo_no_entrega AS "motivoNoEntrega", e.repartidor_id AS "repartidorId", r.nombre AS chofer, r.telefono AS "choferTelefono",
            v.id AS "ventaId", v.numero_interno AS factura, COALESCE(d.encf, v.numero_documento) AS documento,
            cl.id AS "clienteId", cl.nombre AS cliente, cl.documento AS "clienteDocumento", s.nombre AS sucursal, s.id AS "sucursalId",
+           EXISTS (SELECT 1 FROM entrega_firmas f WHERE f.entrega_id = e.id) AS "tieneFirma",
            (SELECT jsonb_agg(jsonb_build_object('id', i.id, 'descripcion', i.descripcion, 'cantidad', i.cantidad, 'series', i.series) ORDER BY i.descripcion) FROM entrega_items i WHERE i.entrega_id = e.id) AS items
       FROM entregas e JOIN sucursales s ON s.id = e.sucursal_id JOIN ventas v ON v.id = e.venta_id LEFT JOIN ecf_documentos d ON d.venta_id = v.id
       LEFT JOIN clientes cl ON cl.id = e.cliente_id LEFT JOIN repartidores r ON r.id = e.repartidor_id`;
@@ -180,10 +181,19 @@ export async function rutasCentralEntregas(app: FastifyInstance) {
   });
   app.post("/central/entregas/:id/entregar", async (req) => {
     const { id } = z.object({ id: uuid }).parse(req.params);
-    const b = z.object({ recibeNombre: z.string().trim().min(3, "Escriba quién recibió").max(120), recibeCedula: z.string().trim().max(20).optional(), observaciones: z.string().trim().max(400).optional() }).parse(req.body);
-    return cambiarEstado(id, empresaDe(req), ["PROGRAMADA", "EN_RUTA"],
+    const b = z.object({ recibeNombre: z.string().trim().min(3, "Escriba quién recibió").max(120), recibeCedula: z.string().trim().max(20).optional(), observaciones: z.string().trim().max(400).optional(), firma: z.string().regex(/^data:image\/png;base64,[A-Za-z0-9+/=]{20,}$/, "Firma inválida").max(250000).optional() }).parse(req.body);
+    const r = await cambiarEstado(id, empresaDe(req), ["PROGRAMADA", "EN_RUTA"],
       "UPDATE entregas SET estado = 'ENTREGADA', entregada_en = now(), recibe_nombre = $2, recibe_cedula = $3, observaciones = $4, salida_en = COALESCE(salida_en, now()) WHERE id = $1",
       [b.recibeNombre, b.recibeCedula ?? null, b.observaciones ?? null], "Esa entrega no está pendiente");
+    // La firma capturada en pantalla es opcional (la constancia en papel sigue valiendo)
+    if (b.firma) await pool.query("INSERT INTO entrega_firmas (entrega_id, firma) VALUES ($1,$2) ON CONFLICT (entrega_id) DO UPDATE SET firma = EXCLUDED.firma, creada_en = now()", [id, b.firma]);
+    return r;
+  });
+  app.get("/central/entregas/:id/firma", async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    await cargar(pool, id, empresaDe(req));
+    const r = await pool.query<{ firma: string }>("SELECT firma FROM entrega_firmas WHERE entrega_id = $1", [id]);
+    return { firma: r.rows[0]?.firma ?? null };
   });
   app.post("/central/entregas/:id/no-entregada", async (req) => {
     const { id } = z.object({ id: uuid }).parse(req.params);

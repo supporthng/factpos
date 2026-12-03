@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, hoy, puede, rd } from "../api";
 import { Aviso, Encabezado, useDatos } from "../ui";
+import { FirmaPad } from "./FirmaPad";
 
 /**
  * Entregas programadas: la mercancía de una factura que se lleva a la casa del cliente.
@@ -9,7 +10,7 @@ import { Aviso, Encabezado, useDatos } from "../ui";
 interface Entrega {
   id: string; codigo: string; estado: "PROGRAMADA" | "EN_RUTA" | "ENTREGADA" | "NO_ENTREGADA" | "CANCELADA"; fecha: string; franja: "MANANA" | "TARDE" | "DIA";
   direccion: string; referencia: string | null; telefono: string | null; telefono2: string | null; instrucciones: string | null; vehiculo: string | null; orden: number;
-  entregadaEn: string | null; recibeNombre: string | null; recibeCedula: string | null; observaciones: string | null; motivoNoEntrega: string | null;
+  tieneFirma?: boolean; entregadaEn: string | null; recibeNombre: string | null; recibeCedula: string | null; observaciones: string | null; motivoNoEntrega: string | null;
   repartidorId: string | null; chofer: string | null; choferTelefono: string | null; ventaId: string; factura: number; documento: string | null;
   cliente: string | null; clienteDocumento: string | null; sucursal: string; items: { id: string; descripcion: string; cantidad: string; series: string[] }[] | null;
   empresa?: { nombre: string; rnc: string } | null;
@@ -35,6 +36,7 @@ export function Entregas() {
   const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" } | null>(null);
   const [doc, setDoc] = useState<string | null>(null);
   const [entregar, setEntregar] = useState<Entrega | null>(null);
+  const [verFirma, setVerFirma] = useState<Entrega | null>(null);
   const filas = lista.datos ?? [];
 
   const accion = async (e: Entrega, ruta: string, cuerpo: Record<string, unknown> = {}) => {
@@ -92,6 +94,7 @@ export function Entregas() {
                       : e.chofer ?? "—"}{e.vehiculo && <div className="suave pequeno">{e.vehiculo}</div>}</td>
                     <td><span className={"pastilla" + (e.estado === "ENTREGADA" ? " recibida" : "")}>{ESTADO[e.estado]}</span></td>
                     <td className="der" style={{ whiteSpace: "nowrap" }}>
+                      {e.estado === "ENTREGADA" && e.tieneFirma && <><button className="boton chico" onClick={() => setVerFirma(e)}>Ver firma</button>{" "}</>}
                       <button className="boton chico" onClick={() => setDoc(e.id)}>Documento</button>{" "}
                       {editar && e.estado === "PROGRAMADA" && <><button className="boton chico" onClick={() => accion(e, "salir")}>Sale a ruta</button>{" "}</>}
                       {editar && ["PROGRAMADA", "EN_RUTA"].includes(e.estado) && <><button className="boton chico primario" onClick={() => setEntregar(e)}>Entregada</button>{" "}<button className="boton chico" onClick={() => noEntregada(e)}>No se pudo</button>{" "}</>}
@@ -107,8 +110,24 @@ export function Entregas() {
 
       {pestana === "ruta" && <HojaRuta choferes={choferes.datos ?? []} />}
       {doc && <DocumentoModal id={doc} onCerrar={() => setDoc(null)} />}
+      {verFirma && <FirmaModal e={verFirma} onCerrar={() => setVerFirma(null)} />}
       {entregar && <Constancia e={entregar} onCerrar={() => setEntregar(null)} onListo={() => { setEntregar(null); lista.recargar(); }} onError={(t) => setMsg({ t, tipo: "error" })} />}
     </>
+  );
+}
+
+/** La firma que dejó el cliente al recibir (imagen guardada con la entrega) */
+function FirmaModal({ e, onCerrar }: { e: Entrega; onCerrar: () => void }) {
+  const f = useDatos<{ firma: string | null }>(`/central/entregas/${e.id}/firma`);
+  return (
+    <div className="fondo-modal" onMouseDown={onCerrar}>
+      <div className="modal" onMouseDown={(x) => x.stopPropagation()}>
+        <h2 style={{ marginTop: 0 }}>Firma de recibido · {e.codigo}</h2>
+        <p className="suave">{e.recibeNombre ?? "Cliente"}{e.recibeCedula ? ` · ${e.recibeCedula}` : ""}{e.entregadaEn ? ` · ${new Date(e.entregadaEn).toLocaleString("es-DO", { timeZone: "America/Santo_Domingo" })}` : ""}</p>
+        {f.datos?.firma ? <img src={f.datos.firma} alt="Firma del cliente" style={{ width: "100%", maxWidth: 480, border: "1px solid var(--borde-fuerte)", borderRadius: 8, background: "#fff" }} /> : <p className="suave">{f.cargando ? "Cargando…" : "No hay firma guardada."}</p>}
+        <div className="fila-acciones" style={{ marginTop: 12 }}><button className="boton" onClick={onCerrar}>Cerrar</button></div>
+      </div>
+    </div>
   );
 }
 
@@ -116,17 +135,19 @@ function Constancia({ e, onCerrar, onListo, onError }: { e: Entrega; onCerrar: (
   const [nombre, setNombre] = useState(e.cliente ?? "");
   const [cedula, setCedula] = useState("");
   const [obs, setObs] = useState("");
+  const [firma, setFirma] = useState<string | null>(null);
   const guardar = async () => {
-    try { await api(`/central/entregas/${e.id}/entregar`, { cuerpo: { recibeNombre: nombre.trim(), ...(cedula.trim() ? { recibeCedula: cedula.trim() } : {}), ...(obs.trim() ? { observaciones: obs.trim() } : {}) } }); onListo(); } catch (x) { onError((x as Error).message); onCerrar(); }
+    try { await api(`/central/entregas/${e.id}/entregar`, { cuerpo: { recibeNombre: nombre.trim(), ...(firma ? { firma } : {}), ...(cedula.trim() ? { recibeCedula: cedula.trim() } : {}), ...(obs.trim() ? { observaciones: obs.trim() } : {}) } }); onListo(); } catch (x) { onError((x as Error).message); onCerrar(); }
   };
   return (
     <div className="fondo-modal" onMouseDown={onCerrar}>
       <div className="modal" onMouseDown={(x) => x.stopPropagation()}>
         <h2 style={{ marginTop: 0 }}>Constancia de entrega · {e.codigo}</h2>
-        <p className="suave">Anote lo que dice el documento firmado que devolvió el chofer.</p>
+        <p className="suave">Anote lo que dice el documento firmado que devolvió el chofer, o recoja la firma del cliente en pantalla.</p>
         <label className="campo"><span>Quién recibió</span><input value={nombre} onChange={(x) => setNombre(x.target.value)} /></label>
         <label className="campo"><span>Cédula de quien recibió (opcional)</span><input value={cedula} maxLength={20} onChange={(x) => setCedula(x.target.value)} /></label>
         <label className="campo"><span>Daños o faltantes (opcional)</span><input value={obs} maxLength={400} onChange={(x) => setObs(x.target.value)} /></label>
+        <div className="campo"><span>Firma del cliente en pantalla (opcional)</span><FirmaPad onCambio={setFirma} /></div>
         <div className="fila-acciones"><button className="boton primario" disabled={nombre.trim().length < 3} onClick={guardar}>Marcar entregada</button><button className="boton" onClick={onCerrar}>Cancelar</button></div>
       </div>
     </div>
