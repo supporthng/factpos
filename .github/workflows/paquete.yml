@@ -88,6 +88,17 @@ jobs:
             paquete/FactPOS-Caja-Limpiar.exe
             paquete/FactPOS-Instalador-*.zip
           if-no-files-found: error
+      - name: Publicar versión de prueba (solo la rama de prueba; no toca «ultima»)
+        if: github.ref == 'refs/heads/prueba-instalador-2026-12-03'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTAS="Versión de PRUEBA con los PR #735 a #739 (WhatsApp, órdenes de compra, metas, garantía extendida, firma). No es la versión oficial."
+          if ! gh release view prueba-2026-12-03 >/dev/null 2>&1; then
+            gh release create prueba-2026-12-03 --prerelease --target "$GITHUB_SHA" --title "FactPOS · PRUEBA 2026-12-03" --notes "$NOTAS"
+          fi
+          gh release upload prueba-2026-12-03 paquete/FactPOS-*Setup.exe --clobber
       - name: Publicar versión última
         if: github.ref == 'refs/heads/main'
         shell: bash
