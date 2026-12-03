@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { pool } from "../db.js";
+import { pool, enTransaccion, ErrorNegocio } from "../db.js";
 import { sucursalesDe } from "../sesion.js";
+import { uuidv7 } from "@factpos/compartido";
 import { normalizarSerie } from "./ventas.js";
 
 /**
@@ -45,6 +46,44 @@ export async function rutasCentralSeries(app: FastifyInstance) {
         WHERE ($2::uuid[] IS NULL OR sp.sucursal_id = ANY($2::uuid[])) AND ($3::uuid IS NULL OR sp.sucursal_id = $3)
           ${cond.length ? "AND " + cond.join(" AND ") : ""}
         ORDER BY sp.vendida_en DESC LIMIT 200`, params);
+    return r.rows;
+  });
+
+  /**
+   * Garantía extendida: suma meses a la garantía de una pieza vendida. Si la garantía sigue vigente se cuenta desde su vencimiento;
+   * si ya venció (o no tenía), desde hoy. Queda registrada la extensión. El cobro de la garantía extendida se factura aparte, como un servicio.
+   */
+  app.post("/central/series/:id/extender", async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const b = z.object({ meses: z.coerce.number().int().min(1).max(60), nota: z.string().trim().max(200).optional() }).parse(req.body);
+    const usuario = uuid.safeParse(req.headers["x-usuario-id"]);
+    return enTransaccion(async (c) => {
+      const s = (await c.query<{ sucursal_id: string; devuelta_en: string | null; garantia_hasta: string | null }>(
+        `SELECT sp.sucursal_id, sp.devuelta_en, sp.garantia_hasta::text FROM series_producto sp JOIN productos p ON p.id = sp.producto_id
+          WHERE sp.id = $1 AND p.empresa_id = $2 FOR UPDATE OF sp`, [id, empresaDe(req)])).rows[0];
+      if (!s) throw new ErrorNegocio("Serie no encontrada", 404);
+      const permitidas = sucursalesDe(req);
+      if (permitidas && !permitidas.includes(s.sucursal_id)) throw new ErrorNegocio("No tiene acceso a esa sucursal", 403);
+      if (s.devuelta_en) throw new ErrorNegocio("Esa pieza fue devuelta (factura anulada): no se extiende su garantía");
+      const f = (await c.query<{ desde: string; hasta: string }>(
+        `WITH base AS (SELECT GREATEST(COALESCE($1::date, '0001-01-01'::date), (now() AT TIME ZONE 'America/Santo_Domingo')::date) AS d)
+         SELECT d::text AS desde, (d + make_interval(months => $2))::date::text AS hasta FROM base`, [s.garantia_hasta, b.meses])).rows[0]!;
+      await c.query("INSERT INTO garantia_extensiones (id, serie_id, meses, desde, hasta, nota, usuario_id) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        [uuidv7(), id, b.meses, f.desde, f.hasta, b.nota ?? null, usuario.success ? usuario.data : null]);
+      await c.query("UPDATE series_producto SET garantia_hasta = $2 WHERE id = $1", [id, f.hasta]);
+      return { garantiaHasta: f.hasta };
+    });
+  });
+
+  /** Las extensiones que ha tenido una pieza */
+  app.get("/central/series/:id/extensiones", async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const r = await pool.query(
+      `SELECT g.id, g.meses, g.desde::text, g.hasta::text, g.nota, g.creada_en AS "creadaEn", u.nombre AS usuario
+         FROM garantia_extensiones g JOIN series_producto sp ON sp.id = g.serie_id JOIN productos p ON p.id = sp.producto_id
+         LEFT JOIN usuarios u ON u.id = g.usuario_id
+        WHERE g.serie_id = $1 AND p.empresa_id = $2 AND ($3::uuid[] IS NULL OR sp.sucursal_id = ANY($3::uuid[])) ORDER BY g.creada_en DESC`,
+      [id, empresaDe(req), sucursalesDe(req) ?? null]);
     return r.rows;
   });
 }
