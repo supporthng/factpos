@@ -8,7 +8,7 @@ import { Aviso, Encabezado, useDatos } from "../ui";
  */
 interface Resumen { vendedorId: string; vendedor: string; facturas: number; cobrado: string; base: string; comision: string; pendiente: string; liquidada: string; anulada: string }
 interface Detalle { id: string; fecha: string; concepto: "CONTADO" | "INICIAL" | "ABONO"; factura: number; documento: string | null; cliente: string | null; cobrado: string; base: string; porcentaje: string; monto: string; liquidacionId: string | null; anulada: boolean }
-interface Config { porcentajeDefecto: string; vendedores: { usuarioId: string; nombre: string; activo: boolean; porcentaje: string | null }[] }
+interface Config { porcentajeDefecto: string; vendedores: { usuarioId: string; nombre: string; activo: boolean; porcentaje: string | null; meta?: string | null }[] }
 interface Liquidacion { id: string; numero: string; desde: string | null; hasta: string; total: string; notas: string | null; fecha: string; vendedor: string; creadaPor: string | null; lineas: number }
 const CONCEPTO = { CONTADO: "Venta cobrada", INICIAL: "Inicial", ABONO: "Abono" } as const;
 const fechaHora = (iso: string) => new Date(iso).toLocaleString("es-DO", { timeZone: "America/Santo_Domingo", day: "2-digit", month: "short", year: "numeric" });
@@ -25,6 +25,8 @@ export function Comisiones() {
   const resumen = useDatos<Resumen[]>(`/central/comisiones/resumen?${q}`, [q]);
   const config = useDatos<Config>("/central/comisiones/config");
   const liqs = useDatos<Liquidacion[]>("/central/comisiones/liquidaciones");
+  const metas = useDatos<{ vendedorId: string; vendedor: string; meta: number; cobrado: number; cumplimiento: number; esperado: number }[]>("/central/comisiones/metas");
+  const [metaPropia, setMetaPropia] = useState<Record<string, string>>({});
   const [ver, setVer] = useState<Resumen | null>(null);
   const detalle = useDatos<Detalle[]>(ver ? `/central/comisiones/detalle?vendedorId=${ver.vendedorId}&${q}` : null, [ver?.vendedorId, q]);
   const [pct, setPct] = useState("");
@@ -33,15 +35,16 @@ export function Comisiones() {
     if (!config.datos) return;
     setPct(config.datos.porcentajeDefecto);
     setPropios(Object.fromEntries(config.datos.vendedores.map((v) => [v.usuarioId, v.porcentaje ?? ""])));
+    setMetaPropia(Object.fromEntries(config.datos.vendedores.map((v) => [v.usuarioId, v.meta ? String(Number(v.meta)) : ""])));
   }, [config.datos]);
 
   const guardar = async () => {
     try {
       await api("/central/comisiones/config", { metodo: "PUT", cuerpo: {
         porcentajeDefecto: Number(pct || 0),
-        vendedores: (config.datos?.vendedores ?? []).map((v) => ({ usuarioId: v.usuarioId, porcentaje: propios[v.usuarioId] === "" || propios[v.usuarioId] === undefined ? null : Number(propios[v.usuarioId]) })),
+        vendedores: (config.datos?.vendedores ?? []).map((v) => ({ usuarioId: v.usuarioId, porcentaje: propios[v.usuarioId] === "" || propios[v.usuarioId] === undefined ? null : Number(propios[v.usuarioId]), meta: metaPropia[v.usuarioId] ? Number(metaPropia[v.usuarioId]) : null })),
       } });
-      setMsg({ t: "Porcentajes guardados. Rigen para los cobros desde ahora; lo ya generado no cambia.", tipo: "ok" }); config.recargar();
+      setMsg({ t: "Porcentajes y metas guardados. Los porcentajes rigen para los cobros desde ahora; lo ya generado no cambia.", tipo: "ok" }); config.recargar(); metas.recargar();
     } catch (e) { setMsg({ t: (e as Error).message, tipo: "error" }); }
   };
   const liquidar = async (r: Resumen) => {
@@ -68,6 +71,23 @@ export function Comisiones() {
 
       {pestana === "resumen" && (
         <>
+          {!!metas.datos?.length && (
+            <div className="panel no-imprimir">
+              <h3>Metas del mes</h3>
+              {metas.datos.map((m) => (
+                <div key={m.vendedorId} style={{ margin: "8px 0" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                    <b>{m.vendedor}</b>
+                    <span className={m.cobrado >= m.esperado ? "" : "texto-alerta"}>{rd(m.cobrado)} de {rd(m.meta)} · {num(m.cumplimiento, 1)}%</span>
+                  </div>
+                  <div style={{ background: "var(--borde)", borderRadius: 6, height: 8, overflow: "hidden" }} role="progressbar" aria-valuenow={Math.min(100, m.cumplimiento)} aria-valuemin={0} aria-valuemax={100} aria-label={`Avance de ${m.vendedor}`}>
+                    <div style={{ width: `${Math.min(100, m.cumplimiento)}%`, height: "100%", background: m.cobrado >= m.esperado ? "var(--primario)" : "var(--alerta, #d97706)" }} />
+                  </div>
+                  <div className="suave pequeno">A hoy se esperaría llevar {rd(m.esperado)}{m.cobrado >= m.meta ? " · meta cumplida" : m.cobrado >= m.esperado ? " · va al día" : " · va atrasado"}</div>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="panel cab-compra no-imprimir">
             <label className="campo"><span>Desde</span><input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
             <label className="campo"><span>Hasta</span><input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
@@ -131,19 +151,21 @@ export function Comisiones() {
             <input inputMode="decimal" value={pct} onChange={(e) => setPct(decimal(e.target.value))} placeholder="Ej. 3" style={{ maxWidth: 120 }} /></label>
           <p className="suave">Se aplica a todo vendedor que no tenga uno propio. Con 0 no se genera comisión.</p>
           <table className="tabla">
-            <thead><tr><th>Vendedor</th><th className="der">% propio</th></tr></thead>
+            <thead><tr><th>Vendedor</th><th className="der">% propio</th><th className="der">Meta de cobro del mes (RD$)</th></tr></thead>
             <tbody>
-              {(config.datos?.vendedores ?? []).length === 0 && <tr><td colSpan={2} className="suave">Aún no hay vendedores: son los usuarios con permiso de vender en Administración.</td></tr>}
+              {(config.datos?.vendedores ?? []).length === 0 && <tr><td colSpan={3} className="suave">Aún no hay vendedores: son los usuarios con permiso de vender en Administración.</td></tr>}
               {(config.datos?.vendedores ?? []).map((v) => (
                 <tr key={v.usuarioId}>
                   <td>{v.nombre}{!v.activo && <span className="suave"> · inactivo</span>}</td>
                   <td className="der"><input inputMode="decimal" style={{ width: 90, textAlign: "right" }} value={propios[v.usuarioId] ?? ""} placeholder={pct || "0"}
                     onChange={(e) => setPropios({ ...propios, [v.usuarioId]: decimal(e.target.value) })} /></td>
+                  <td className="der"><input inputMode="decimal" style={{ width: 130, textAlign: "right" }} value={metaPropia[v.usuarioId] ?? ""} placeholder="Sin meta"
+                    onChange={(e) => setMetaPropia({ ...metaPropia, [v.usuarioId]: decimal(e.target.value) })} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="suave">Déjelo vacío para usar el porcentaje general. Los cambios rigen desde el próximo cobro; lo ya generado no se modifica.</p>
+          <p className="suave">Déjelo vacío para usar el porcentaje general. Los cambios rigen desde el próximo cobro; lo ya generado no se modifica. La meta es lo que se espera cobrar de las facturas del vendedor en el mes: solo sirve para ver su avance y no cambia la comisión.</p>
           <button className="boton primario" onClick={guardar}>Guardar porcentajes</button>
         </div>
       )}
