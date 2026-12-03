@@ -49,6 +49,7 @@ const Salon = lazy(() => import("./paginas/Salon").then((m) => ({ default: m.Sal
 const ClientesAtrasados = lazy(() => import("./paginas/ClientesAtrasados").then((m) => ({ default: m.ClientesAtrasados })));
 const Entregas = lazy(() => import("./paginas/Entregas").then((m) => ({ default: m.Entregas })));
 const Apartados = lazy(() => import("./paginas/Apartados").then((m) => ({ default: m.Apartados })));
+const OrdenesCompra = lazy(() => import("./paginas/OrdenesCompra").then((m) => ({ default: m.OrdenesCompra })));
 const Colecciones = lazy(() => import("./paginas/Colecciones").then((m) => ({ default: m.Colecciones })));
 const MoraRecuperacion = lazy(() => import("./paginas/MoraRecuperacion").then((m) => ({ default: m.MoraRecuperacion })));
 const Farmacia = lazy(() => import("./paginas/Farmacia").then((m) => ({ default: m.Farmacia })));
@@ -108,6 +109,7 @@ const SECCIONES = [
   { id: "colecciones", titulo: "Colecciones", grupo: "Inventario", C: Colecciones, i: "productos", p: ["admin.productos"] },
   { id: "inventario", titulo: "Existencias", grupo: "Inventario", C: Inventario, i: "inventario", p: ["admin.inventario", "admin.reportes"] },
   { id: "compras", titulo: "Compras", grupo: "Inventario", C: Compras, i: "compras", p: ["admin.compras"] },
+  { id: "ordenes-compra", titulo: "Órdenes de compra", grupo: "Inventario", C: OrdenesCompra, i: "compras", p: ["admin.compras"] },
   { id: "traspasos", titulo: "Traspasos", grupo: "Inventario", C: Traspasos, i: "traspasos", p: ["admin.traspasos", "admin.recibir"] },
   { id: "farmacia", titulo: "Farmacia", grupo: "Inventario", C: Farmacia, i: "inventario", p: ["admin.inventario"] },
   { id: "conteos", titulo: "Conteos físicos", grupo: "Inventario", C: Conteos, i: "conteos", p: ["admin.inventario"] },

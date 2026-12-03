@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, hoy, puede, rd } from "../api";
 import { Aviso, Encabezado, SelectorProducto, SelectorSucursal, useCatalogo, useDatos } from "../ui";
+import { EntregaEstimada } from "./EntregaEstimada";
 
 /**
  * Apartados (mueblería): el cliente aparta mercancía y la va pagando, SIN factura. Mientras está activo, la mercancía queda reservada.
@@ -199,6 +200,7 @@ function NuevoApartado({ config, onVolver }: { config: Config | null; onVolver: 
           {!lineas.length && <tr><td colSpan={3} className="suave">Agregue lo que el cliente quiere apartar. El precio y la existencia los confirma el sistema al guardar.</td></tr>}
         </tbody>
       </table></div>
+      <EntregaEstimada sucursalId={sucursalId} lineas={lineas.map((l) => ({ presentacionId: l.presentacionId, cantidad: Number(l.cantidad) || 0 }))} nombres={Object.fromEntries(lineas.map((l) => [l.presentacionId, l.nombre]))} />
       <h3>Primer abono (opcional)</h3>
       <div className="rejilla-form">
         <label className="campo"><span>Monto</span><input className="numero" inputMode="decimal" placeholder="0.00" value={abono} onChange={(e) => setAbono(e.target.value.replace(/[^\d.]/g, ""))} /></label>
