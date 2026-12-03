@@ -79,7 +79,7 @@ export const PROPUESTAS: PropuestaTipo[] = [
         { i: "🧑‍💼", t: "FactPOS Vendedor", d: "El vendedor arma la venta desde su PC o su teléfono y la envía a la caja, donde el cajero cobra." },
       ] },
     ],
-    viñetas: ["Caja rápida con lector de código de barras, ITBIS y facturación electrónica", "Inventario por sucursal con kardex y alertas de reposición", "3 niveles de precio, ofertas y control de ganancia", "La caja sigue vendiendo aunque falle el internet"],
+    viñetas: ["Cobrar rápido: escáner, pago mixto y ventas en pausa", "Facturar con e-CF ante la DGII desde la misma caja", "Tener el inventario al día, con el costo y la ganancia de cada producto", "Aplicar ofertas, 2x1 y precios por cliente de forma automática", "Seguir vendiendo aunque se caiga el internet", "Controlar varias sucursales, cuadres de caja y permisos con PIN"],
   },
   // ------------------------------------------------------------------------------------------ Mueblería
   {
