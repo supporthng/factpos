@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, puede, rd, num, hoy } from "../api";
 import { imprimirCarta } from "../impresion";
+import { EntregaEstimada } from "./EntregaEstimada";
 import { Aviso, Encabezado, SelectorProducto, SelectorSucursal, useCatalogo, useDatos } from "../ui";
 
 /**
@@ -118,6 +119,11 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
       setLineas((ls) => [...ls, { presentacionId, descripcion: `${p.nombre}${pr.nombre !== "Unidad" ? ` · ${pr.nombre}` : ""}`, cantidad: 1, precio: r.precio, incluyeItbis: r.incluyeItbis, tasaItbis: r.tasaItbis, descuento: 0 }]);
     } catch (e) { setMsg((e as Error).message); }
   };
+  // Mueblería: ¿cuándo se puede entregar lo cotizado? (existencia + órdenes de compra en camino). Solo informa; no cambia la cotización.
+  const [esMuebleria, setEsMuebleria] = useState(false);
+  useEffect(() => { api<{ tipoNegocio: string }>("/central/empresa/tipo-negocio").then((r) => setEsMuebleria(r.tipoNegocio === "MUEBLERIA")).catch(() => {}); }, []);
+  const [sucEntrega, setSucEntrega] = useState("");
+  const sucursalEntrega = sucEntrega || sucursales[0]?.id || "";
   // Colecciones (mueblería): agrega de un clic todas las piezas de una colección (una sala completa); la cantidad y el precio se ajustan en cada línea
   const colecciones = useDatos<{ id: string; nombre: string; productos: number }[]>("/central/colecciones");
   const [colAgregando, setColAgregando] = useState(false);
@@ -284,6 +290,15 @@ function Editor({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
           </div>
         )}
       </div>
+
+      {esMuebleria && lineas.some((l) => l.presentacionId) && (
+        <div>
+          {sucursales.length > 1 && <label className="campo"><span>Sucursal desde la que se entrega</span><SelectorSucursal valor={sucursalEntrega} onCambio={setSucEntrega} todas={false} /></label>}
+          <EntregaEstimada sucursalId={sucursalEntrega}
+            lineas={lineas.filter((l) => l.presentacionId).map((l) => ({ presentacionId: l.presentacionId!, cantidad: Number(l.cantidad) || 0 }))}
+            nombres={Object.fromEntries(lineas.filter((l) => l.presentacionId).map((l) => [l.presentacionId!, l.descripcion]))} />
+        </div>
+      )}
 
       <div className="panel">
         <label className="campo"><span>Notas para el cliente</span><input value={cab.notas} disabled={bloqueada} onChange={(e) => setCab({ ...cab, notas: e.target.value })} /></label>
