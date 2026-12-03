@@ -45,14 +45,18 @@ ${PRESENTACION}
 🌐 Conozca nuestros demás productos (FumiPOS y Prezcio):
 ${WEB}
 
-Puede probarlo *gratis por 15 días*. ¿Le gustaría que coordinemos una demostración esta semana?`;
+Puede probarlo *gratis por 15 días*. ¿Le gustaría que coordinemos una demostración esta semana?
+
+📲 *Solicite información* por WhatsApp:
+https://wa.me/{whatsapp}?text=${encodeURIComponent(`Hola, quiero información de ${p.nombre}`)}`;
 
 export async function rutasPropuestas(app: FastifyInstance) {
   const usuarioDe = (req: { headers: Record<string, unknown> }) => uuid.parse(req.headers["x-usuario-id"]);
 
   // ---------------------------------------------------------------- Administración (proveedor)
   app.get("/central/portal/propuestas", async (req) => {
-    const c = (await pool.query<{ nombre: string | null }>("SELECT contacto_nombre AS nombre FROM portal_config WHERE id = 1")).rows[0];
+    const c = (await pool.query<{ nombre: string | null; w: string | null }>("SELECT contacto_nombre AS nombre, contacto_whatsapp AS w FROM portal_config WHERE id = 1")).rows[0];
+    const whatsapp = (c?.w || "18097230340").replace(/\D/g, "");
     const lista = (await pool.query(
       `SELECT id, edicion, nombre, telefono, correo, nota, creada_en AS "creadaEn", enviada_en AS "enviadaEn", visitas,
               primera_visita AS "primeraVisita", ultima_visita AS "ultimaVisita", contactos, ultimo_contacto AS "ultimoContacto", mensaje,
@@ -61,7 +65,7 @@ export async function rutasPropuestas(app: FastifyInstance) {
     const contacto = c?.nombre || "nuestro equipo";
     return {
       base: baseUrl(req.headers),
-      tipos: PROPUESTAS.map((p) => ({ id: p.id, slug: p.slug, nombre: p.nombre, para: p.para, titulo: p.titulo, plantilla: plantilla(p).replace("{contacto}", contacto) })),
+      tipos: PROPUESTAS.map((p) => ({ id: p.id, slug: p.slug, nombre: p.nombre, para: p.para, titulo: p.titulo, plantilla: plantilla(p).replace("{contacto}", contacto).replace("{whatsapp}", whatsapp) })),
       lista,
     };
   });
