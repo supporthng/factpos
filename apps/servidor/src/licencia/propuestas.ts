@@ -26,7 +26,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 /** Material de ventas que acompaña cada propuesta: video, presentación y la web de Onetech con los demás productos. */
 const VIDEO = "https://www.onetechrd.com/materiales/factpos-promo.mp4";
-const PRESENTACION = "https://claude.ai/artifact/RmAyAWnBrAnXBGBfArKfkQ";
+const PRESENTACION = "https://www.onetechrd.com/materiales/presentacion-factpos.pdf";
 const WEB = "https://www.onetechrd.com";
 
 const plantilla = (p: PropuestaTipo) => `¡Hola {nombre}! 👋 Le saluda {contacto}, de Onetech.
