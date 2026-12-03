@@ -45,7 +45,10 @@ ${PRESENTACION}
 🌐 Conozca nuestros demás productos (FumiPOS y Prezcio):
 ${WEB}
 
-Puede probarlo *gratis por 15 días*. ¿Le gustaría que coordinemos una demostración esta semana?`;
+Puede probarlo *gratis por 15 días*. ¿Le gustaría que coordinemos una demostración esta semana?
+
+📲 *Solicite información* por WhatsApp:
+{contactar}`;
 
 export async function rutasPropuestas(app: FastifyInstance) {
   const usuarioDe = (req: { headers: Record<string, unknown> }) => uuid.parse(req.headers["x-usuario-id"]);
@@ -90,7 +93,8 @@ export async function rutasPropuestas(app: FastifyInstance) {
     // Sin nombre: «¡Hola {nombre}!» queda «¡Hola!»
     const conNombre = b.nombre ? b.mensaje.replaceAll("{nombre}", b.nombre) : b.mensaje.replace(/ ?\{nombre\}/g, "");
     // El enlace propio solo va si el mensaje lo pide con {link}, o si lleva «Su inversión», que se ve en esa página.
-    const mensaje = conNombre.replaceAll("{link}", link) + (b.mensaje.includes("{link}") || !inversion ? "" : `\n\n💰 Su inversión, con el precio desglosado:\n${link}`);
+    // {contactar}: enlace limpio (sin espacios, WhatsApp lo corta en la coma) que lleva al WhatsApp de ventas y cuenta «Pidió hablar».
+    const mensaje = conNombre.replaceAll("{link}", link).replaceAll("{contactar}", `${baseUrl(req.headers)}/propuesta/contactar?i=${id}`) + (b.mensaje.includes("{link}") || !inversion ? "" : `\n\n💰 Su inversión, con el precio desglosado:\n${link}`);
     await pool.query(
       "INSERT INTO portal_propuestas (id, edicion, nombre, telefono, correo, nota, mensaje, creada_por, inversion) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)",
       [id, b.edicion, b.nombre, tel, b.correo || null, b.nota ?? null, mensaje, usuarioDe(req), inversion ? JSON.stringify(inversion) : null]);
