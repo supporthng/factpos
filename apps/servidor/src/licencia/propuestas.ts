@@ -73,7 +73,7 @@ export async function rutasPropuestas(app: FastifyInstance) {
   app.post("/central/portal/propuestas", async (req) => {
     const b = z.object({
       edicion: z.string().max(30),
-      nombre: z.string().trim().min(2, "Escriba el nombre o el negocio").max(120),
+      nombre: z.string().trim().max(120).default(""),
       telefono: z.string().trim().max(20).nullable().optional(),
       correo: z.string().trim().email("Correo inválido").max(120).nullable().optional().or(z.literal("")),
       nota: z.string().trim().max(300).nullable().optional(),
@@ -90,7 +90,9 @@ export async function rutasPropuestas(app: FastifyInstance) {
     const inversion = b.cotizacion ? await desgloseOnetech(b.edicion, b.cotizacion) : null;
     const id = uuidv7();
     const link = `${baseUrl(req.headers)}/propuesta?i=${id}`;
-    const mensaje = b.mensaje.replaceAll("{nombre}", b.nombre).replaceAll("{link}", link) + (b.mensaje.includes("{link}") ? "" : `\n\n${link}`);
+    // Sin nombre: «¡Hola {nombre}!» queda «¡Hola!»
+    const conNombre = b.nombre ? b.mensaje.replaceAll("{nombre}", b.nombre) : b.mensaje.replace(/ ?\{nombre\}/g, "");
+    const mensaje = conNombre.replaceAll("{link}", link) + (b.mensaje.includes("{link}") ? "" : `\n\n${link}`);
     await pool.query(
       "INSERT INTO portal_propuestas (id, edicion, nombre, telefono, correo, nota, mensaje, creada_por, inversion) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)",
       [id, b.edicion, b.nombre, tel, b.correo || null, b.nota ?? null, mensaje, usuarioDe(req), inversion ? JSON.stringify(inversion) : null]);
@@ -145,7 +147,7 @@ export async function rutasPropuestas(app: FastifyInstance) {
       const f = (await pool.query<{ edicion: string; nombre: string }>(
         "UPDATE portal_propuestas SET contactos = contactos + 1, ultimo_contacto = now() WHERE id = $1 RETURNING edicion, nombre", [i]).catch(() => ({ rows: [] as { edicion: string; nombre: string }[] }))).rows[0];
       if (f) nombrePropuesta = propuestaPorId(f.edicion)?.nombre ?? nombrePropuesta;
-      if (f) nombrePropuesta += ` (soy de ${f.nombre})`;
+      if (f?.nombre) nombrePropuesta += ` (soy de ${f.nombre})`;
     } else if (q.success && q.data.e) nombrePropuesta = propuestaPorSlug(q.data.e)?.nombre ?? nombrePropuesta;
     const w = (await pool.query<{ w: string | null }>("SELECT contacto_whatsapp AS w FROM portal_config WHERE id = 1").catch(() => ({ rows: [] }))).rows[0]?.w;
     if (!w) return rep.code(404).type("text/plain; charset=utf-8").send("Escríbanos para más información.");
