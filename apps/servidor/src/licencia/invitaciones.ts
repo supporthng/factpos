@@ -63,7 +63,7 @@ export async function rutasInvitaciones(app: FastifyInstance) {
     const mensaje = b.mensaje.replaceAll("{nombre}", b.nombre).replaceAll("{link}", link) + (b.mensaje.includes("{link}") ? "" : `\n\n${link}`);
     await pool.query("INSERT INTO portal_invitaciones (id, nombre, telefono, nota, mensaje, creada_por) VALUES ($1,$2,$3,$4,$5,$6)",
       [id, b.nombre, tel, b.nota ?? null, mensaje, usuarioDe(req)]);
-    return { id, link, mensaje, whatsapp: `https://wa.me/${tel}?text=${encodeURIComponent(mensaje)}` };
+    return { id, link, mensaje, whatsapp: `https://api.whatsapp.com/send?phone=${tel}&text=${encodeURIComponent(mensaje)}` };
   });
 
   app.post("/central/portal/invitaciones/:id/enviada", async (req) => {

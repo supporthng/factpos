@@ -96,7 +96,7 @@ export async function rutasPropuestas(app: FastifyInstance) {
     await pool.query(
       "INSERT INTO portal_propuestas (id, edicion, nombre, telefono, correo, nota, mensaje, creada_por, inversion) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)",
       [id, b.edicion, b.nombre, tel, b.correo || null, b.nota ?? null, mensaje, usuarioDe(req), inversion ? JSON.stringify(inversion) : null]);
-    return { id, link, mensaje, whatsapp: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(mensaje)}` : null };
+    return { id, link, mensaje, whatsapp: tel ? `https://api.whatsapp.com/send?phone=${tel}&text=${encodeURIComponent(mensaje)}` : null };
   });
 
   app.post("/central/portal/propuestas/:id/enviada", async (req) => {

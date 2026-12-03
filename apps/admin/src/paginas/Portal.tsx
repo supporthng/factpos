@@ -794,7 +794,7 @@ function Invitaciones() {
     } catch (e) { setMsg({ t: (e as Error).message, tipo: "error" }); }
     finally { setTrabajando(false); }
   };
-  const reenviar = (i: Invitacion) => window.open(`https://wa.me/${i.telefono}?text=${encodeURIComponent(i.mensaje)}`, "_blank", "noopener");
+  const reenviar = (i: Invitacion) => window.open(`https://api.whatsapp.com/send?phone=${i.telefono}&text=${encodeURIComponent(i.mensaje)}`, "_blank", "noopener");
   const quitar = async (i: Invitacion) => {
     if (!confirm(`¿Quitar la invitación de ${i.nombre}? Su enlace dejará de contarse.`)) return;
     try { await api(`/central/portal/invitaciones/${i.id}`, { metodo: "DELETE" }); await recargar(); } catch (e) { setMsg({ t: (e as Error).message, tipo: "error" }); }
@@ -880,8 +880,9 @@ function Propuestas() {
         cuerpo: { edicion: tipoId, nombre, telefono: telValido ? tel : null, correo: correo || null, nota: nota || null, mensaje: texto,
           cotizacion: cotizar ? { nivel, periodo, sucursales: Number(sucursales) || 1, licencias: Number(licencias) || 1 } : null },
       });
+      // api.whatsapp.com y no wa.me: el redireccionamiento de wa.me daña los emojis (salen como �).
       // Sin número: WhatsApp se abre con el mensaje listo y usted elige el contacto o el grupo.
-      const wa = r.whatsapp ?? `https://wa.me/?text=${encodeURIComponent(r.mensaje)}`;
+      const wa = r.whatsapp ?? `https://api.whatsapp.com/send?text=${encodeURIComponent(r.mensaje)}`;
       setEnlace({ link: r.link, whatsapp: wa, mensaje: r.mensaje });
       window.open(wa, "_blank", "noopener");
       await api(`/central/portal/propuestas/${r.id}/enviada`, { cuerpo: {} });
@@ -894,7 +895,7 @@ function Propuestas() {
   const copiar = async (texto: string) => {
     try { await navigator.clipboard.writeText(texto); setMsg({ t: "Enlace copiado.", tipo: "ok" }); } catch { setMsg({ t: texto, tipo: "ok" }); }
   };
-  const reenviar = (p: PropuestaFila) => p.telefono && p.mensaje && window.open(`https://wa.me/${p.telefono}?text=${encodeURIComponent(p.mensaje)}`, "_blank", "noopener");
+  const reenviar = (p: PropuestaFila) => p.telefono && p.mensaje && window.open(`https://api.whatsapp.com/send?phone=${p.telefono}&text=${encodeURIComponent(p.mensaje)}`, "_blank", "noopener");
   const quitar = async (p: PropuestaFila) => {
     if (!confirm(`¿Quitar la propuesta de ${p.nombre || "este contacto"}? Su enlace dejará de funcionar.`)) return;
     try { await api(`/central/portal/propuestas/${p.id}`, { metodo: "DELETE" }); await recargar(); } catch (e) { setMsg({ t: (e as Error).message, tipo: "error" }); }
