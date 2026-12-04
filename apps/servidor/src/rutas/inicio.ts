@@ -5,6 +5,7 @@ import { uuidv7, TIPOS_NEGOCIO, MODULOS_EMPRESA } from "@factpos/compartido";
 import { pool, enTransaccion, ErrorNegocio } from "../db.js";
 import { hashClave, claveSegura } from "../sesion.js";
 import { hashPin } from "../autorizacion.js";
+import { resolverSucursalLocal } from "../contexto.js";
 
 /**
  * PRIMER USO de una nube nueva (la de un cliente o el portal).
@@ -77,6 +78,8 @@ export async function rutasInicio(app: FastifyInstance) {
         [uuidv7(), uuidv7(), uuidv7(), empresa]);
       return { empresa: b.nombreComercial, usuario: b.usuario };
     });
+    // Recién creada la sucursal, este servidor la reconoce como la suya al momento (sin esperar el reintento de cada minuto)
+    await resolverSucursalLocal().catch(() => {});
     rep.code(201);
     return r;
   });

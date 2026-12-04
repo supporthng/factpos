@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, esLocal, rd, sucursalPropia } from "../api";
+import { api, esLocal, fijarSucursalPropia, rd, sucursalPropia } from "../api";
 import { Aviso, Encabezado, useDatos } from "../ui";
 import { NuevaFactura } from "./NuevaFactura";
 
@@ -43,15 +43,29 @@ function MisVentas() {
 export function Vender() {
   const [pestana, setPestana] = useState<"nueva" | "mias">("nueva");
   const [version, setVersion] = useState(0); // al enviar una venta se reinicia la pantalla
+  // Recién instalado, el servidor tarda un momento en reconocer su sucursal: mientras la pantalla esté bloqueada se vuelve a preguntar
+  // (cada 10 s, hasta 5 minutos) y se abre sola en cuanto la tenga, sin tener que salir y volver a entrar.
+  const [, redibujar] = useState(0);
+  const bloqueada = !esLocal() && !sucursalPropia();
+  useEffect(() => {
+    if (!bloqueada) return;
+    let intentos = 0;
+    const t = setInterval(() => {
+      if (++intentos > 30) { clearInterval(t); return; }
+      api<{ sucursalPropia?: string | null }>("/central/sesion").then((r) => { if (r.sucursalPropia) { fijarSucursalPropia(r.sucursalPropia); redibujar((x) => x + 1); } }).catch(() => {});
+    }, 10_000);
+    return () => clearInterval(t);
+  }, [bloqueada]);
   // Las ventas por cobrar viven en el servidor de la sucursal (caja, inventario y turno): en la administración de internet no se pueden crear.
   // Un servidor principal que también atiende una tienda (SUCURSAL_LOCAL en su .env) sí puede.
-  if (!esLocal() && !sucursalPropia()) {
+  if (bloqueada) {
     return (
       <>
         <Encabezado titulo="Vender" descripcion="Arme la venta y envíela a la caja para cobrar." />
         <div className="panel">
           <h3 style={{ marginTop: 0 }}>Abra la administración local de la sucursal</h3>
           <p>Las ventas se arman y se envían a la caja desde la administración de la tienda (la que se abre con la dirección del servidor local), no desde internet. Allí están la caja, el inventario y el turno del cajero.</p>
+          <p className="suave">Si acaba de instalar FactPOS en esta computadora, espere un momento: esta pantalla se abre sola cuando el servidor reconoce su sucursal.</p>
           <p className="suave">Entre con el mismo usuario y contraseña. Cada vendedor solo ve lo que su rol permite.</p>
           <p className="suave">Si esta es la computadora principal y también es la tienda, agregue <b>SUCURSAL_LOCAL=nombre de la sucursal</b> en el archivo .env del servidor y reinícielo: así este mismo servidor puede vender.</p>
         </div>
