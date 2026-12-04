@@ -180,8 +180,8 @@ if (makensis) {
     // FactPOS Mueblería como producto aparte: su propia carpeta (C:\FactPOS-Muebleria) y su propio nombre en Programas y características
     { nombre: "el instalador individual de FactPOS Mueblería", correr: async () => {
       const f = join(salida, `FactPOS-Individual-Muebleria-Setup.exe`);
-      await armar([`-DSALIDA=${f}`, "-DAPARTE=1", "-DNOMBRE=FactPOS Mueblería", "-DNEGOCIO_FIJO=MUEBLERIA", "-DCARPETA=C:\\FactPOS-Muebleria", "-DREGNOMBRE=FactPOS Muebleria", "-DINSTANCIA=Muebleria"]);
-      console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, individual, C:\\FactPOS-Muebleria)`);
+      await armar([`-DSALIDA=${f}`, "-DAPARTE=1", "-DNOMBRE=FactPOS Mueblería", "-DNEGOCIO_FIJO=MUEBLERIA", "-DMODO_ELEGIR=1", "-DCARPETA=C:\\FactPOS-Muebleria", "-DREGNOMBRE=FactPOS Muebleria", "-DINSTANCIA=Muebleria"]);
+      console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, una sola PC o varias a elegir, C:\\FactPOS-Muebleria)`);
     } },
     { nombre: "el instalador de Mono Caja", correr: async () => { const f = join(salida, `FactPOS-MonoCaja-Setup.exe`); await armar([`-DSALIDA=${f}`, "-DUNA_PC=1"]); console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, una sola PC)`); } },
     { nombre: "el instalador de Caja", correr: async () => { const f = join(salida, `FactPOS-Caja-Setup.exe`); await armar([`-DSALIDA=${f}`, "-DTIPO_FIJO=caja"]); console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, solo Caja)`); } },

@@ -8,6 +8,7 @@
 ; Se arma con NSIS (también en Linux):
 ;   (Solo Caja: agregar -DTIPO_FIJO=caja; el instalador no trae servidor ni base de datos)
 ;   (Mono Caja, una sola PC, negocio pequeño: agregar -DUNA_PC=1; trae todo y no pregunta qué es la computadora)
+;   (Una sola PC o varias, a elegir al instalar: agregar -DMODO_ELEGIR=1; primera pantalla «Una sola computadora / Varias computadoras»)
 ;   makensis -DVERSION=0.1.0 -DPAQUETE=../../paquete/FactPOS -DSALIDA=../../paquete/FactPOS-Setup-0.1.0.exe FactPOS.nsi
 ; (scripts/empaquetar.mjs lo hace solo si encuentra makensis)
 ; =====================================================================
@@ -83,6 +84,9 @@ VIAddVersionKey "LegalCopyright" "FactPOS"
 !define MUI_ABORTWARNING_TEXT "¿Cancelar la instalación de FactPOS?"
 
 Var Tipo          ; master (completa) | servidor | caja | admin
+Var ModoPC        ; (solo con -DMODO_ELEGIR) mono = una sola PC | multi = varias computadoras
+Var hMo1
+Var hMo2
 Var Modulos       ; funciones adicionales (separadas por coma): LAVADO | GOMERA | SALON
 Var Negocio       ; tipo de negocio del servidor: TIENDA | MUEBLERIA | RESTAURANTE | BAR | DISCOTECA | COMIDA_RAPIDA
 Var Empresa
@@ -143,6 +147,7 @@ Var hClavePg
 !define MUI_WELCOMEPAGE_TEXT "Este asistente instala FactPOS en esta computadora.$\r$\n$\r$\nPuede instalar el servidor principal de su negocio, el servidor de una sucursal, una caja o la aplicación de administración.$\r$\n$\r$\nTenga a mano el nombre corto de su empresa y, si la tiene, su clave de licencia.$\r$\n$\r$\nPulse Siguiente para continuar."
 !insertmacro MUI_PAGE_WELCOME
 Page custom PaginaExistente PaginaExistenteSalir
+Page custom PaginaModo PaginaModoSalir
 Page custom PaginaTipo PaginaTipoSalir
 Page custom PaginaNegocio PaginaNegocioSalir
 Page custom PaginaModulos PaginaModulosSalir
@@ -401,6 +406,60 @@ Function DesinstalarExistente
   ${EndIf}
 FunctionEnd
 
+; ------------------------------------------------------------------ 0. una sola PC o varias (solo con -DMODO_ELEGIR=1)
+; Pregunta primero cómo se usará FactPOS: «Una sola PC» instala todo aquí sin más preguntas del equipo (igual que Mono Caja);
+; «Varias computadoras» sigue con la pantalla de siempre (servidor principal, sucursal, caja o administración).
+; Sin -DMODO_ELEGIR esta pantalla no existe y el instalador se comporta exactamente como antes.
+Function PaginaModo
+!ifndef MODO_ELEGIR
+  Abort
+!else
+  !ifdef TIPO_FIJO
+    Abort
+  !endif
+  !ifdef UNA_PC
+    Abort
+  !endif
+  ${If} $Accion == "actualizar"
+  ${AndIf} $ServLoc != ""
+    Abort
+  ${EndIf}
+  !insertmacro MUI_HEADER_TEXT "¿Cómo usará FactPOS?" "Elija cómo se va a instalar en su negocio."
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateRadioButton} 0 0 100% 12u "Una sola computadora"
+  Pop $hMo1
+  ${NSD_AddStyle} $hMo1 ${WS_GROUP}
+  ${NSD_CreateLabel} 12u 12u -12u 24u "Todo en este equipo: servidor, Caja y Administración. Es lo más sencillo para un negocio con una sola caja."
+  Pop $0
+  ${NSD_CreateRadioButton} 0 44u 100% 12u "Varias computadoras (en red)"
+  Pop $hMo2
+  ${NSD_CreateLabel} 12u 56u -12u 36u "Un servidor principal y varias cajas u oficinas conectadas, o una sucursal. En la siguiente pantalla elige qué es este equipo."
+  Pop $0
+  ${If} $ModoPC == "multi"
+    ${NSD_Check} $hMo2
+  ${Else}
+    ${NSD_Check} $hMo1
+  ${EndIf}
+  nsDialogs::Show
+!endif
+FunctionEnd
+
+Function PaginaModoSalir
+!ifdef MODO_ELEGIR
+  ${NSD_GetState} $hMo2 $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $ModoPC "multi"
+  ${Else}
+    StrCpy $ModoPC "mono"
+    StrCpy $Tipo "master"
+  ${EndIf}
+!endif
+FunctionEnd
+
 ; ------------------------------------------------------------------ 1. tipo
 Function PaginaTipo
 !ifdef TIPO_FIJO
@@ -412,6 +471,11 @@ Function PaginaTipo
   ${AndIf} $ServLoc != ""
     Abort
   ${EndIf}
+!ifdef MODO_ELEGIR
+  ${If} $ModoPC == "mono"
+    Abort ; eligió «Una sola computadora»: ya quedó como instalación completa
+  ${EndIf}
+!endif
 !ifdef UNA_PC
   ; Instalador «Mono Caja» (negocio pequeño): esta computadora es todo: servidor, caja y administración. No se pregunta nada del equipo.
   StrCpy $Tipo "master"
@@ -455,7 +519,11 @@ Function PaginaTipo
   ${ElseIf} $Tipo == "admin"
     ${NSD_Check} $hR4
   ${Else}
+!ifdef MODO_ELEGIR
+    ${NSD_Check} $hR2 ; varias computadoras: lo normal es el servidor principal
+!else
     ${NSD_Check} $hR1
+!endif
   ${EndIf}
   nsDialogs::Show
 FunctionEnd
