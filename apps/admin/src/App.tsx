@@ -58,7 +58,7 @@ const Estadisticas = lazy(() => import("./paginas/Estadisticas").then((m) => ({ 
 import { EstadoSistema } from "./paginas/InicioCifras";
 import { PuestaEnMarcha } from "./paginas/PuestaEnMarcha";
 const Inventario = lazy(() => import("./paginas/Inventario").then((m) => ({ default: m.Inventario })));
-const Productos = lazy(() => import("./paginas/Productos").then((m) => ({ default: m.Productos })));
+const Productos = lazy(() => import("./paginas/ProductosSegunTipo").then((m) => ({ default: m.ProductosSegunTipo })));
 const Compras = lazy(() => import("./paginas/Compras").then((m) => ({ default: m.Compras })));
 const Ajustes = lazy(() => import("./paginas/Ajustes").then((m) => ({ default: m.Ajustes })));
 const Conteos = lazy(() => import("./paginas/Conteos").then((m) => ({ default: m.Conteos })));
