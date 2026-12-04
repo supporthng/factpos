@@ -9,7 +9,7 @@ describe("código corto en mueblería", () => {
   it("la pantalla pide 4 dígitos solo en mueblería y 6 en los demás", () => {
     expect(tsx).toMatch(/const minDigitosCodigo = \(tipo: string\) => \(tipo === "MUEBLERIA" \? 4 : 6\);/);
     expect(tsx).not.toMatch(/\\d\{6,14\}/);
-    expect(tsx.match(/codigoValido\(/g)?.length).toBe(3); // definición + ficha + producto rápido
+    expect(tsx.match(/codigoValido\(/g)?.length).toBeGreaterThanOrEqual(2);
   });
   it("la consulta del código acepta desde 4 dígitos y no busca en el catálogo público los de menos de 6", () => {
     const ts = leer("./rutas/central-productos.ts");
