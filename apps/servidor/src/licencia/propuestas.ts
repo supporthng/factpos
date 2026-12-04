@@ -31,7 +31,7 @@ const WEB = "https://www.onetechrd.com/#productos";
 
 const plantilla = (p: PropuestaTipo) => `¡Hola {nombre}! 👋 Le saluda {contacto}, de Onetech.
 
-Le invito a conocer *${p.nombre}*, el sistema de punto de venta y facturación electrónica hecho en República Dominicana ${p.para.charAt(0).toLowerCase()}${p.para.slice(1)}.
+Le presento *${p.nombre}*: el punto de venta que pone su caja a cobrar en segundos, le quita el dolor de cabeza de la facturación electrónica y le dice cuánto gana cada día. Pensado ${p.para.charAt(0).toLowerCase()}${p.para.slice(1)}.
 
 Con ${p.nombre} usted puede:
 ${[...p.viñetas, "Manejar su negocio desde donde esté: revise su inventario y sus ventas desde el celular o la computadora, todo en uno"].map((v) => `✅ ${v}`).join("\n")}
