@@ -84,7 +84,7 @@ VIAddVersionKey "LegalCopyright" "FactPOS"
 !define MUI_ABORTWARNING_TEXT "¿Cancelar la instalación de FactPOS?"
 
 Var Tipo          ; master (completa) | servidor | caja | admin
-Var Modo          ; (solo con -DMODO_ELEGIR) mono = una sola PC | multi = varias computadoras
+Var ModoPC        ; (solo con -DMODO_ELEGIR) mono = una sola PC | multi = varias computadoras
 Var hMo1
 Var hMo2
 Var Modulos       ; funciones adicionales (separadas por coma): LAVADO | GOMERA | SALON
@@ -439,7 +439,7 @@ Function PaginaModo
   Pop $hMo2
   ${NSD_CreateLabel} 12u 56u -12u 36u "Un servidor principal y varias cajas u oficinas conectadas, o una sucursal. En la siguiente pantalla elige qué es este equipo."
   Pop $0
-  ${If} $Modo == "multi"
+  ${If} $ModoPC == "multi"
     ${NSD_Check} $hMo2
   ${Else}
     ${NSD_Check} $hMo1
@@ -452,9 +452,9 @@ Function PaginaModoSalir
 !ifdef MODO_ELEGIR
   ${NSD_GetState} $hMo2 $0
   ${If} $0 == ${BST_CHECKED}
-    StrCpy $Modo "multi"
+    StrCpy $ModoPC "multi"
   ${Else}
-    StrCpy $Modo "mono"
+    StrCpy $ModoPC "mono"
     StrCpy $Tipo "master"
   ${EndIf}
 !endif
@@ -472,7 +472,7 @@ Function PaginaTipo
     Abort
   ${EndIf}
 !ifdef MODO_ELEGIR
-  ${If} $Modo == "mono"
+  ${If} $ModoPC == "mono"
     Abort ; eligió «Una sola computadora»: ya quedó como instalación completa
   ${EndIf}
 !endif

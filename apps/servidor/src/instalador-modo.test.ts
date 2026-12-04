@@ -19,12 +19,12 @@ describe("instalador: una sola PC o varias", () => {
     const f = nsi.slice(nsi.indexOf("Function PaginaModo\n"), nsi.indexOf("Function PaginaModoSalir"));
     expect(f).toMatch(/^Function PaginaModo\n!ifndef MODO_ELEGIR\n  Abort\n!else/);
     const t = nsi.slice(nsi.indexOf("Function PaginaTipo\n"), nsi.indexOf("Function PaginaTipoSalir"));
-    expect(t).toMatch(/!ifdef MODO_ELEGIR[\s\S]*\$Modo == "mono"[\s\S]*Abort/);
+    expect(t).toMatch(/!ifdef MODO_ELEGIR[\s\S]*\$ModoPC == "mono"[\s\S]*Abort/);
     expect(t).toMatch(/!else\n    \$\{NSD_Check\} \$hR1\n!endif/);
   });
   it("«una sola computadora» deja la instalación completa (servidor + caja + administración)", () => {
     const s = nsi.slice(nsi.indexOf("Function PaginaModoSalir"), nsi.indexOf("; ------------------------------------------------------------------ 1. tipo"));
-    expect(s).toMatch(/StrCpy \$Modo "mono"\n\s+StrCpy \$Tipo "master"/);
+    expect(s).toMatch(/StrCpy \$ModoPC "mono"\n\s+StrCpy \$Tipo "master"/);
   });
   it("la pantalla va antes de la de tipo", () => {
     expect(nsi.indexOf("Page custom PaginaModo PaginaModoSalir")).toBeLessThan(nsi.indexOf("Page custom PaginaTipo PaginaTipoSalir"));
