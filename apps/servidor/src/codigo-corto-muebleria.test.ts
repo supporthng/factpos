@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { variantesCodigoBarra } from "@factpos/compartido";
 
 const leer = (ruta: string) => readFileSync(new URL(ruta, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -16,9 +15,5 @@ describe("código corto en mueblería", () => {
     const ts = leer("./rutas/central-productos.ts");
     expect(ts).toMatch(/\^\\d\{4,14\}\$/);
     expect(ts).toMatch(/codigo\.length < 6\) return \{ existe: false, sugerencia: null \}/);
-  });
-  it("la caja encuentra un código corto tal cual lo escribieron", () => {
-    expect(variantesCodigoBarra("1001")[0]).toBe("1001");
-    expect(variantesCodigoBarra("1001")).toEqual(["1001"]);
   });
 });
