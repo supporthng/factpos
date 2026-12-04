@@ -49,7 +49,14 @@ export function Valeria({ contexto }: { contexto: ContextoValeria }) {
       }) });
       const d = await r.json();
       if (d.prospecto) setCaso(d.prospecto);
-      setMensajes((m) => [...m, { rol: "agente", texto: d.texto ?? "No pude responder. Intente de nuevo.", acciones: d.acciones }]);
+      // Como una persona en el chat: cada párrafo llega como un mensaje, con «escribiendo…» entre uno y otro.
+      const partes = String(d.texto ?? "No pude responder. Intente de nuevo.").split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+      const grupos = partes.length > 3 ? [partes.slice(0, partes.length - 2).join("\n\n"), ...partes.slice(-2)] : partes;
+      for (let i = 0; i < grupos.length; i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, Math.min(1800, 500 + grupos[i]!.length * 12)));
+        const ultimo = i === grupos.length - 1;
+        setMensajes((m) => [...m, { rol: "agente", texto: grupos[i]!, acciones: ultimo ? d.acciones : undefined }]);
+      }
     } catch {
       setMensajes((m) => [...m, { rol: "agente", texto: "No hay conexión con internet en este momento, así que no puedo responder. Puede escribirnos por WhatsApp al 809-723-0340." }]);
     }
