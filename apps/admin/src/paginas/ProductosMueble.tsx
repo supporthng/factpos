@@ -30,7 +30,11 @@ interface Mueble {
   anchoCm: number | null; altoCm: number | null; fondoCm: number | null; pesoKg: number | null;
   seArma: boolean; requiereTransporte: boolean; bultos: number | null; precioMinimo: number | null; descuentoMaxPct: number | null;
 }
-const GRID = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, alignItems: "start", maxWidth: 980 } as const;
+/** Todo en una sola pantalla, a todo el ancho: cuatro cuadros que se acomodan solos según el espacio y campos angostos. */
+const PANTALLA = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 12, alignItems: "start" } as const;
+const CUADRO = { border: "1px solid var(--borde, #e2e8f0)", borderRadius: 10, padding: "10px 14px 12px", background: "var(--fondo-tarjeta, #fff)" } as const;
+const REJILLA = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: "0 12px", alignItems: "start" } as const;
+const TITULO_CUADRO = { margin: "0 0 8px", fontSize: 13, fontWeight: 700, letterSpacing: ".03em", textTransform: "uppercase", color: "var(--suave, #64748b)" } as const;
 const NIVELES = ["1", "2", "3"] as const;
 const n = (v: string | number | null | undefined) => Number(v ?? 0) || 0;
 const decimal = (v: string) => v.replace(/[^\d.]/g, "");
@@ -49,10 +53,14 @@ export function ProductosMueble() {
   const [version, setVersion] = useState(0);
   const aux = useDatos<Aux>("/central/productos-auxiliares");
   if (!aux.datos) return <div className="cargando">Cargando…</div>;
-  return editando
+  return (
+    <div className="pantalla-mueble">
+    {editando
     ? <Formulario id={editando === "nuevo" ? null : editando} aux={aux.datos} onCerrar={() => setEditando(null)}
         onGuardado={(nombre) => { setVersion((v) => v + 1); setAviso(`Producto “${nombre}” guardado. Las terminales lo reciben en la próxima sincronización.`); setTimeout(() => setAviso(""), 5000); }} />
-    : <Listado aux={aux.datos} version={version} aviso={aviso} onAbrir={setEditando} />;
+    : <Listado aux={aux.datos} version={version} aviso={aviso} onAbrir={setEditando} />}
+    </div>
+  );
 }
 
 function Listado({ aux, version, aviso, onAbrir }: { aux: Aux; version: number; aviso: string; onAbrir: (id: string | "nuevo") => void }) {
@@ -96,12 +104,8 @@ function Listado({ aux, version, aviso, onAbrir }: { aux: Aux; version: number; 
   );
 }
 
-type Pestana = "general" | "medidas" | "garantia";
-const PESTANAS: { id: Pestana; t: string }[] = [{ id: "general", t: "General" }, { id: "medidas", t: "Medidas y entrega" }, { id: "garantia", t: "Garantía y serie" }];
-
 function Formulario({ id, aux, onCerrar, onGuardado }: { id: string | null; aux: Aux; onCerrar: () => void; onGuardado: (nombre: string) => void }) {
   const { sucursales } = useCatalogo();
-  const [pestana, setPestana] = useState<Pestana>("general");
   const [cargado, setCargado] = useState(!id);
   const [original, setOriginal] = useState<Ficha | null>(null);
   const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" | "info" } | null>(null);
@@ -213,7 +217,6 @@ function Formulario({ id, aux, onCerrar, onGuardado }: { id: string | null; aux:
       if (otro && !id) {
         setCodigo(""); setNombre(""); setSku(""); setMarca(""); setCosto(""); setPrecio(""); setExistencia(""); setM(vacioMueble());
         setMsg({ t: `“${nombre.trim()}” creado. Siguiente producto:`, tipo: "ok" });
-        setPestana("general");
       } else onCerrar();
     } catch (er) {
       setMsg({ t: (er as Error).message, tipo: "error" });
@@ -221,8 +224,8 @@ function Formulario({ id, aux, onCerrar, onGuardado }: { id: string | null; aux:
   };
 
   const tasa = aux.impuestos.find((i) => i.id === impuestoId)?.tasa ?? 0;
-  const campo = (titulo: string, valor: string, cambiar: (v: string) => void, extra?: { numero?: boolean; ayuda?: string; max?: number; placeholder?: string }) => (
-    <label className="campo"><span>{titulo}</span>
+  const campo = (titulo: string, valor: string, cambiar: (v: string) => void, extra?: { numero?: boolean; ayuda?: string; max?: number; placeholder?: string; ancho?: number }) => (
+    <label className="campo" style={extra?.ancho ? { gridColumn: `span ${extra.ancho}` } : undefined}><span>{titulo}</span>
       <input className={extra?.numero ? "numero" : undefined} inputMode={extra?.numero ? "decimal" : undefined} value={valor} maxLength={extra?.max} placeholder={extra?.placeholder}
         onChange={(e) => cambiar(extra?.numero ? decimal(e.target.value) : e.target.value)} />
       {extra?.ayuda && <small className="suave">{extra.ayuda}</small>}
@@ -237,63 +240,73 @@ function Formulario({ id, aux, onCerrar, onGuardado }: { id: string | null; aux:
         <button className="boton primario" disabled={guardando} onClick={() => guardar(false)}>{guardando ? "Guardando…" : "Guardar producto"}</button>
       </Encabezado>
       {msg && <Aviso texto={msg.t} tipo={msg.tipo} />}
-      <div className="pestanas">
-        {PESTANAS.map((p) => <button key={p.id} className={pestana === p.id ? "activa" : ""} onClick={() => setPestana(p.id)}>{p.t}</button>)}
+      <div style={PANTALLA}>
+        <section style={CUADRO}>
+          <h3 style={TITULO_CUADRO}>Producto</h3>
+          <div style={REJILLA}>
+            {campo("Código de barras (desde 4 dígitos)", codigo, (v) => setCodigo(v.replace(/\D/g, "")), { max: 14, placeholder: "Ej. 1001" })}
+            {campo("Nombre", nombre, setNombre, { max: 120, ancho: 2 })}
+            {campo("SKU / código interno", sku, (v) => setSku(v.toUpperCase()), { max: 30, placeholder: id ? undefined : "Automático" })}
+            {campo("Marca", marca, setMarca, { max: 60 })}
+            <label className="campo"><span>Categoría</span>
+              <select value={categoriaId} onChange={(e) => setCategoriaId(e.target.value)}>
+                <option value="">Sin categoría</option>
+                {aux.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+              </select>
+            </label>
+            {campo("Modelo", m.modelo ?? "", (v) => cambiarM({ modelo: texto(v) }), { max: 60 })}
+            {campo("Color o acabado", m.color ?? "", (v) => cambiarM({ color: texto(v) }), { max: 40 })}
+            {campo("Material", m.material ?? "", (v) => cambiarM({ material: texto(v) }), { max: 60 })}
+            <label className="en-linea" style={{ gridColumn: "1 / -1" }}><input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} /> Producto activo</label>
+          </div>
+        </section>
+
+        <section style={CUADRO}>
+          <h3 style={TITULO_CUADRO}>Precios y existencia</h3>
+          <div style={REJILLA}>
+            <label className="campo"><span>ITBIS</span>
+              <select value={impuestoId} onChange={(e) => setImpuestoId(e.target.value)}>
+                {aux.impuestos.map((i) => <option key={i.id} value={i.id}>{i.nombre}</option>)}
+              </select>
+            </label>
+            {campo("Costo (sin ITBIS)", costo, setCosto, { numero: true })}
+            {campo(`Precio de venta${incluye && tasa > 0 ? " (con ITBIS)" : ""}`, precio, setPrecio, { numero: true })}
+            {!id && campo("Existencia inicial", existencia, (v) => setExistencia(v.replace(/\D/g, "")), { numero: true })}
+            {campo("Existencia mínima", minimo, (v) => setMinimo(v.replace(/\D/g, "")), { numero: true })}
+            {campo("Precio mínimo de venta", verTxt(m.precioMinimo), (v) => cambiarM({ precioMinimo: aNum(v) }), { numero: true })}
+            {campo("Descuento máximo (%)", verTxt(m.descuentoMaxPct), (v) => cambiarM({ descuentoMaxPct: v === "" ? null : Math.min(100, Number(v)) }), { numero: true })}
+            <label className="en-linea" style={{ gridColumn: "1 / -1" }}><input type="checkbox" checked={incluye} onChange={(e) => setIncluye(e.target.checked)} /> El precio incluye ITBIS</label>
+            <label className="en-linea" style={{ gridColumn: "1 / -1" }}><input type="checkbox" checked={sinExistencia} onChange={(e) => setSinExistencia(e.target.checked)} /> Permitir vender sin existencia (por pedido)</label>
+            <small className="suave" style={{ gridColumn: "1 / -1" }}>El precio se redondea a múltiplo de 5 y los precios 2 y 3 se conservan. El precio mínimo y el descuento máximo son de referencia; todavía no bloquean la caja.{id ? " La existencia se ajusta en Existencias." : ""}</small>
+          </div>
+        </section>
+
+        <section style={CUADRO}>
+          <h3 style={TITULO_CUADRO}>Medidas y entrega</h3>
+          <div style={REJILLA}>
+            {campo("Ancho (cm)", verTxt(m.anchoCm), (v) => cambiarM({ anchoCm: aNum(v) }), { numero: true })}
+            {campo("Alto (cm)", verTxt(m.altoCm), (v) => cambiarM({ altoCm: aNum(v) }), { numero: true })}
+            {campo("Fondo (cm)", verTxt(m.fondoCm), (v) => cambiarM({ fondoCm: aNum(v) }), { numero: true })}
+            {campo("Peso (kg)", verTxt(m.pesoKg), (v) => cambiarM({ pesoKg: aNum(v) }), { numero: true })}
+            {campo("Capacidad", m.capacidad ?? "", (v) => cambiarM({ capacidad: texto(v) }), { max: 40, placeholder: "18 pies, 12 000 BTU…" })}
+            {campo("Voltaje", m.voltaje ?? "", (v) => cambiarM({ voltaje: texto(v) }), { max: 20, placeholder: "110 V, 220 V" })}
+            {campo("Bultos", m.bultos == null ? "" : String(m.bultos), (v) => cambiarM({ bultos: v === "" ? null : Math.min(99, Math.max(1, Math.floor(Number(v)))) }), { numero: true })}
+            <label className="en-linea" style={{ gridColumn: "1 / -1" }}><input type="checkbox" checked={m.seArma} onChange={(e) => cambiarM({ seArma: e.target.checked })} /> Se entrega para armar</label>
+            <label className="en-linea" style={{ gridColumn: "1 / -1" }}><input type="checkbox" checked={m.requiereTransporte} onChange={(e) => cambiarM({ requiereTransporte: e.target.checked })} /> Requiere transporte</label>
+          </div>
+        </section>
+
+        <section style={CUADRO}>
+          <h3 style={TITULO_CUADRO}>Garantía y serie</h3>
+          <div style={REJILLA}>
+            {campo("Garantía (meses)", garantia, (v) => setGarantia(v.replace(/\D/g, "")), { numero: true, ayuda: "Vacío = sin garantía" })}
+            <label className="en-linea" style={{ gridColumn: "span 2", alignSelf: "center" }}><input type="checkbox" checked={usaSeries} onChange={(e) => setUsaSeries(e.target.checked)} /> Lleva número de serie (uno por unidad al facturar)</label>
+            <small className="suave" style={{ gridColumn: "1 / -1" }}>La garantía extendida se vende en Series y garantías.</small>
+          </div>
+        </section>
+
+        {id && <section style={{ ...CUADRO, gridColumn: "1 / -1" }}><ColeccionesProducto productoId={id} /></section>}
       </div>
-
-      {pestana === "general" && (
-        <div style={GRID}>
-          {campo("Código de barras (opcional, desde 4 dígitos)", codigo, (v) => setCodigo(v.replace(/\D/g, "")), { max: 14, placeholder: "Escanee o escriba, por ejemplo 1001" })}
-          {campo("Nombre", nombre, setNombre, { max: 120 })}
-          {campo("SKU / código interno", sku, (v) => setSku(v.toUpperCase()), { max: 30, ayuda: id ? undefined : "Si lo deja vacío se genera solo." })}
-          {campo("Marca", marca, setMarca, { max: 60 })}
-          <label className="campo"><span>Categoría</span>
-            <select value={categoriaId} onChange={(e) => setCategoriaId(e.target.value)}>
-              <option value="">Sin categoría</option>
-              {aux.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-            </select>
-          </label>
-          {campo("Modelo", m.modelo ?? "", (v) => cambiarM({ modelo: texto(v) }), { max: 60 })}
-          {campo("Color o acabado", m.color ?? "", (v) => cambiarM({ color: texto(v) }), { max: 40 })}
-          {campo("Material", m.material ?? "", (v) => cambiarM({ material: texto(v) }), { max: 60 })}
-          <label className="campo"><span>ITBIS</span>
-            <select value={impuestoId} onChange={(e) => setImpuestoId(e.target.value)}>
-              {aux.impuestos.map((i) => <option key={i.id} value={i.id}>{i.nombre}</option>)}
-            </select>
-          </label>
-          {campo("Precio de costo (sin ITBIS)", costo, setCosto, { numero: true })}
-          {campo(`Precio de venta ${incluye && tasa > 0 ? "(con ITBIS)" : ""}`, precio, setPrecio, { numero: true, ayuda: "Se redondea a múltiplo de 5, como en el resto del sistema. Los precios 2 y 3 se conservan." })}
-          {!id && campo("Existencia inicial", existencia, (v) => setExistencia(v.replace(/\D/g, "")), { numero: true, ayuda: "La existencia de un producto ya creado se ajusta en Existencias." })}
-          <label className="en-linea"><input type="checkbox" checked={incluye} onChange={(e) => setIncluye(e.target.checked)} /> El precio incluye ITBIS</label>
-          <label className="en-linea"><input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} /> Producto activo</label>
-          {id && <div style={{ gridColumn: "1 / -1" }}><ColeccionesProducto productoId={id} /></div>}
-        </div>
-      )}
-
-      {pestana === "medidas" && (
-        <div style={GRID}>
-          {campo("Ancho (cm)", verTxt(m.anchoCm), (v) => cambiarM({ anchoCm: aNum(v) }), { numero: true })}
-          {campo("Alto (cm)", verTxt(m.altoCm), (v) => cambiarM({ altoCm: aNum(v) }), { numero: true })}
-          {campo("Fondo (cm)", verTxt(m.fondoCm), (v) => cambiarM({ fondoCm: aNum(v) }), { numero: true })}
-          {campo("Peso (kg)", verTxt(m.pesoKg), (v) => cambiarM({ pesoKg: aNum(v) }), { numero: true })}
-          {campo("Capacidad", m.capacidad ?? "", (v) => cambiarM({ capacidad: texto(v) }), { max: 40, placeholder: "18 pies, 12 000 BTU, 55 pulgadas…" })}
-          {campo("Voltaje", m.voltaje ?? "", (v) => cambiarM({ voltaje: texto(v) }), { max: 20, placeholder: "110 V, 220 V" })}
-          {campo("Cantidad de bultos", m.bultos == null ? "" : String(m.bultos), (v) => cambiarM({ bultos: v === "" ? null : Math.min(99, Math.max(1, Math.floor(Number(v)))) }), { numero: true })}
-          <label className="en-linea"><input type="checkbox" checked={m.seArma} onChange={(e) => cambiarM({ seArma: e.target.checked })} /> Se entrega para armar</label>
-          <label className="en-linea"><input type="checkbox" checked={m.requiereTransporte} onChange={(e) => cambiarM({ requiereTransporte: e.target.checked })} /> Requiere transporte</label>
-        </div>
-      )}
-
-      {pestana === "garantia" && (
-        <div style={GRID}>
-          {campo("Garantía (meses)", garantia, (v) => setGarantia(v.replace(/\D/g, "")), { numero: true, ayuda: "0 o vacío = sin garantía. La garantía extendida se vende en Series y garantías." })}
-          <label className="en-linea"><input type="checkbox" checked={usaSeries} onChange={(e) => setUsaSeries(e.target.checked)} /> Lleva número de serie (se pide uno por unidad al facturar)</label>
-          {campo("Precio mínimo de venta", verTxt(m.precioMinimo), (v) => cambiarM({ precioMinimo: aNum(v) }), { numero: true, ayuda: "Referencia para el vendedor; todavía no bloquea la caja." })}
-          {campo("Descuento máximo permitido (%)", verTxt(m.descuentoMaxPct), (v) => cambiarM({ descuentoMaxPct: v === "" ? null : Math.min(100, Number(v)) }), { numero: true, ayuda: "Referencia para el vendedor; todavía no bloquea la caja." })}
-          {campo("Existencia mínima (aviso de reposición)", minimo, (v) => setMinimo(v.replace(/\D/g, "")), { numero: true })}
-          <label className="en-linea"><input type="checkbox" checked={sinExistencia} onChange={(e) => setSinExistencia(e.target.checked)} /> Permitir vender sin existencia (por pedido)</label>
-        </div>
-      )}
     </>
   );
 }
