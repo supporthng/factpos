@@ -437,13 +437,14 @@ export async function rutasCentralProductos(app: FastifyInstance) {
   });
 
   app.get("/central/productos/codigo/:codigo", async (req) => {
-    const { codigo } = z.object({ codigo: z.string().regex(/^\d{6,14}$/, "Código inválido") }).parse(req.params);
+    const { codigo } = z.object({ codigo: z.string().regex(/^\d{4,14}$/, "Código inválido") }).parse(req.params); // la pantalla exige 6 dígitos o más, salvo mueblería (4)
     const propio = await pool.query(
       `SELECT p.id, p.nombre FROM codigos_barra cb JOIN presentaciones pr ON pr.id = cb.presentacion_id JOIN productos p ON p.id = pr.producto_id
         WHERE cb.empresa_id = $1 AND cb.codigo = $2 AND cb.activo`,
       [empresaDe(req), codigo],
     );
     if (propio.rowCount) return { existe: true, producto: propio.rows[0] };
+    if (codigo.length < 6) return { existe: false, sugerencia: null }; // un código corto es propio del negocio: no existe en el catálogo público
     try {
       const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${codigo}.json?fields=product_name,product_name_es,brands,image_front_url,quantity`, {
         headers: { "user-agent": "FactPOS/1.0" }, signal: AbortSignal.timeout(5000),

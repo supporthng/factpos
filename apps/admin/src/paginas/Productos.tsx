@@ -91,6 +91,11 @@ const derivar = (p: Presentacion): Presentacion => {
   return { ...p, precios };
 };
 
+// Código de barras: de 6 a 14 dígitos; en mueblería desde 4 (códigos propios cortos de modelo, p. ej. 1001)
+const minDigitosCodigo = (tipo: string) => (tipo === "MUEBLERIA" ? 4 : 6);
+const codigoValido = (c: string, tipo: string) => new RegExp(`^\\d{${minDigitosCodigo(tipo)},14}$`).test(c);
+const textoCodigo = (tipo: string) => `El código debe tener de ${minDigitosCodigo(tipo)} a 14 dígitos.`;
+
 function fichaNueva(aux: Auxiliares, sucursales: { id: string; nombre: string }[]): Ficha {
   return {
     sku: "", nombre: "", nombreCorto: null, marca: null, categoriaId: null, tipo: "INVENTARIABLE",
@@ -371,9 +376,11 @@ function Principal({ f, cambiar, nuevo, id, setMsg, tasa }: {
   setMsg: (m: { t: string; tipo: "ok" | "error" | "info" } | null) => void;
 }) {
   const [codigo, setCodigo] = useState("");
+  const [tipoCod, setTipoCod] = useState("");
+  useEffect(() => { api<{ tipoNegocio: string }>("/central/empresa/tipo-negocio").then((r) => setTipoCod(r.tipoNegocio)).catch(() => {}); }, []);
   const buscarCodigo = async () => {
     const c = codigo.trim();
-    if (!/^\d{6,14}$/.test(c)) return setMsg({ t: "El código debe tener de 6 a 14 dígitos.", tipo: "error" });
+    if (!codigoValido(c, tipoCod)) return setMsg({ t: textoCodigo(tipoCod), tipo: "error" });
     try {
       const r = await api<{ existe: boolean; producto?: { nombre: string }; sugerencia?: { nombre: string | null; marca: string | null; imagen: string | null; fuente: string } | null; sinConexion?: boolean }>(`/central/productos/codigo/${c}`);
       const pres = [...f.presentaciones];
@@ -1027,6 +1034,8 @@ function ProductoRapido({ aux, recargarAux, onCerrar, onCreado, onCompleta, edit
   const { sucursales } = useCatalogo();
   const p0e = editar?.presentaciones[0];
   const [codigo, setCodigo] = useState(p0e?.codigos[0] ?? "");
+  const [tipoCod, setTipoCod] = useState("");
+  useEffect(() => { api<{ tipoNegocio: string }>("/central/empresa/tipo-negocio").then((r) => setTipoCod(r.tipoNegocio)).catch(() => {}); }, []);
   const [nombre, setNombre] = useState(editar?.nombre ?? "");
   const [marca, setMarca] = useState(editar?.marca ?? "");
   const [imagen, setImagen] = useState<string | null>(editar?.imagen ?? null);
@@ -1086,7 +1095,7 @@ function ProductoRapido({ aux, recargarAux, onCerrar, onCreado, onCompleta, edit
   const buscarCodigo = async () => {
     const d = codigo.trim();
     if (!d || (editar && d === (p0e?.codigos[0] ?? ""))) return;
-    if (!/^\d{6,14}$/.test(d)) return setMsg({ t: "El código debe tener de 6 a 14 dígitos.", tipo: "error" });
+    if (!codigoValido(d, tipoCod)) return setMsg({ t: textoCodigo(tipoCod), tipo: "error" });
     try {
       const r = await api<{ existe: boolean; producto?: { nombre: string }; sugerencia?: { nombre: string | null; marca: string | null; imagen: string | null; fuente: string } | null; sinConexion?: boolean }>(`/central/productos/codigo/${d}`);
       if (r.existe) { setDupCodigo({ codigo: d, nombre: r.producto!.nombre }); return setMsg({ t: `Ese código ya pertenece a “${r.producto!.nombre}”.`, tipo: "error" }); }
