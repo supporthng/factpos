@@ -6,8 +6,8 @@ const leer = (ruta: string) => readFileSync(new URL(ruta, import.meta.url), "utf
 
 // Productos de mueblería: pantalla propia. La de los demás tipos de negocio (Productos.tsx) y el guardado de productos no se tocan.
 describe("productos de mueblería", () => {
-  it("la ficha pide el permiso de productos", () => {
-    expect(permisoDeRuta("GET", "/central/productos-mueble/abc")).toBe("admin.productos");
+  it("guardar la ficha pide el permiso de productos; leerla basta con la sesión (como el catálogo)", () => {
+    expect(permisoDeRuta("GET", "/central/productos-mueble/abc")).toBeNull();
     expect(permisoDeRuta("PUT", "/central/productos-mueble/abc")).toBe("admin.productos");
   });
 
