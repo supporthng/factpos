@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const leer = (ruta: string) => readFileSync(new URL(ruta, import.meta.url), "utf8");
+// En Windows (build de los instaladores) los archivos llegan con CRLF: se normaliza para comparar texto.
+const leer = (ruta: string) => readFileSync(new URL(ruta, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 // Instalador de Mueblería: una sola PC o varias, a elegir al instalar. Los demás instaladores no cambian.
 describe("instalador: una sola PC o varias", () => {
