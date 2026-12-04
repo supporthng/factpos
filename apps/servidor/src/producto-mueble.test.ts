@@ -44,4 +44,13 @@ describe("productos de mueblería", () => {
     expect(tsx).toMatch(/\/central\/productos-mueble\//);
     expect(tsx).toMatch(/"\/central\/productos"/); // el producto se crea con la ruta de siempre
   });
+
+  it("la pantalla es una sola página a todo el ancho, sin pestañas, y el ancho completo solo aplica a ella", () => {
+    const tsx = leer("../../admin/src/paginas/ProductosMueble.tsx");
+    expect(tsx).not.toMatch(/PESTANAS|className="pestanas"/);
+    expect(tsx).toMatch(/className="pantalla-mueble"/);
+    const css = leer("../../admin/src/estilos.css");
+    expect(css).toMatch(/\.contenido main:has\(> \.pantalla-mueble\) \{ max-width: none; \}/);
+    expect(css).toMatch(/\.contenido main \{ padding: 28px 32px 60px; max-width: 1400px; \}/); // el ancho de las demás pantallas no cambia
+  });
 });

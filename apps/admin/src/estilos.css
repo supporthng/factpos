@@ -93,6 +93,8 @@ p { margin: 0; }
 .lateral-pie .enlace { color: var(--marca-acento, #6cb4ff); }
 .contenido { overflow: auto; }
 .contenido main { padding: 28px 32px 60px; max-width: 1400px; }
+/* Productos de mueblería: usa todo el ancho de la pantalla (solo esa pantalla; las demás conservan su ancho) */
+.contenido main:has(> .pantalla-mueble) { max-width: none; }
 .barra-movil { display: none; }
 .cargando { display: grid; place-items: center; height: 100%; color: var(--suave); }
 
