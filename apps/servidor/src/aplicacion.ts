@@ -81,6 +81,7 @@ import { rutasCentralCobranza } from "./rutas/central-cobranza.js";
 import { rutasCentralApartados } from "./rutas/central-apartados.js";
 import { rutasCentralOrdenesCompra } from "./rutas/central-ordenes-compra.js";
 import { rutasCentralColecciones } from "./rutas/central-colecciones.js";
+import { rutasCentralProductoMueble } from "./rutas/central-producto-mueble.js";
 import { rutasCentralCobrador } from "./rutas/central-cobrador.js";
 import { rutasCentralRutasCobro } from "./rutas/central-rutas-cobro.js";
 import { rutasCentralImpuestos } from "./rutas/central-impuestos.js";
@@ -359,6 +360,7 @@ export async function crearApp() {
     await app.register(rutasCentralApartados);
     await app.register(rutasCentralOrdenesCompra);
     await app.register(rutasCentralColecciones);
+    await app.register(rutasCentralProductoMueble);
     await app.register(rutasCentralCobrador);
     await app.register(rutasCentralRutasCobro);
     await app.register(rutasCentralImpuestos);
