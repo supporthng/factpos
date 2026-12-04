@@ -92,6 +92,7 @@ const Incidentes = lazy(() => import("./paginas/Incidentes").then((m) => ({ defa
 import { aplicarTemaAdmin } from "./tema";
 import { SimboloFactPOS } from "./Logo";
 import { Icono, type NombreIcono } from "./Iconos";
+import { Valeria } from "./Valeria";
 
 const SECCIONES = [
   { id: "resumen", titulo: "Resumen", grupo: "General", C: Resumen, i: "resumen", p: ["admin.reportes"] },
@@ -558,6 +559,9 @@ function AppInterna() {
           {(cambiarClave || debeCambiar) && <CambiarClave obligatorio={debeCambiar} onCerrar={() => { setCambiarClave(false); setDebeCambiar(false); }} />}
         </div>
       </div>
+      {/* Valeria: ayuda con IA de Onetech para los clientes (no en el portal de licencias) */}
+      {!enPortal && actualId !== "vender" && <Valeria contexto={{ empresa: sesion.empresa, usuario: sesion.nombre, seccion: actual ? `${actual.grupo} › ${actual.titulo}` : grupoAbierto ?? "Inicio", tipoNegocio,
+        menu: visibles.map((v) => `${v.grupo} › ${v.titulo}${DESCRIPCION[v.id] ? ` — ${DESCRIPCION[v.id]}` : ""}`) }} />}
     </CatalogoCtx.Provider>
   );
 }
