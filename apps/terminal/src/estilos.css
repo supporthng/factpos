@@ -347,7 +347,7 @@ kbd { font-family: ui-monospace, Consolas, monospace; font-size: 11px; padding: 
 
 /* ---------- Ajuste a la resolución de la pantalla ----------
    Todo se diseña a 1366 × 768 y se escala en proporción con --escala. */
-#root { zoom: var(--escala, 1); height: calc(100vh / var(--escala, 1)); height: var(--alto-ventana, calc(100vh / var(--escala, 1))); overflow: hidden; }
+#root { zoom: var(--escala, 1); height: calc(100vh / var(--escala, 1)); height: var(--alto-ventana, calc(100vh / var(--escala, 1))); overflow: hidden; overflow: clip; }
 .pantalla-centro { min-height: calc(100vh / var(--escala, 1)); min-height: var(--alto-ventana, calc(100vh / var(--escala, 1))); }
 .fondo-modal { width: calc(100vw / var(--escala, 1)); height: calc(100vh / var(--escala, 1)); width: var(--ancho-ventana, calc(100vw / var(--escala, 1))); height: var(--alto-ventana, calc(100vh / var(--escala, 1))); }
 .tamano-pantalla { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--borde); flex-wrap: wrap; }
@@ -509,7 +509,7 @@ input.ref.requerido { border-color: var(--error); box-shadow: 0 0 0 2px color-mi
    Lista de la venta siempre a la vista; catálogo con fotos opcional (F1);
    total grande como el visor de una caja; funciones con su tecla abajo.
    ===================================================================== */
-.pos-hibrido { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; height: 100%; background: var(--fondo); }
+.pos-hibrido { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; height: 100%; background: var(--fondo); }
 .icono { flex: none; }
 
 /* Barra superior con el color de la marca */
@@ -518,7 +518,7 @@ input.ref.requerido { border-color: var(--error); box-shadow: 0 0 0 2px color-mi
 .pv-marca .marca, .pv-marca .marca > span { color: #fff; }
 .pv-marca .marca > span > span { color: color-mix(in srgb, #fff 55%, var(--primario)); }
 .pv-datos { display: flex; align-items: stretch; margin: 0; flex: 1; min-width: 0; }
-.pv-datos > div { display: flex; flex-direction: column; justify-content: center; padding: 0 16px; border-left: 1px solid rgba(255,255,255,.18); min-width: 0; }
+.pv-datos > div { display: flex; flex-direction: column; justify-content: center; padding: 0 12px; border-left: 1px solid rgba(255,255,255,.18); min-width: 0; }
 .pv-datos > div:first-child { border-left: 0; padding-left: 4px; }
 .pv-datos dt { font-size: 11px; color: rgba(255,255,255,.72); line-height: 1.2; text-transform: capitalize; }
 .pv-datos dd { margin: 0; font-weight: 700; font-size: 15px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
