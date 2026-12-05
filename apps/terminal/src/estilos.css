@@ -1421,3 +1421,4 @@ input.ref.requerido { border-color: var(--error); box-shadow: 0 0 0 2px color-mi
 .pc-fila.activa { border-color: var(--primario, #0b6f63); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primario, #0b6f63) 25%, transparent); }
 .pc-factura { min-width: 0; max-height: 70vh; overflow: auto; }
 @media (max-width: 760px) { .pc-grid { grid-template-columns: 1fr; } }
+.selector-modo button:disabled { opacity: .45; cursor: not-allowed; }
