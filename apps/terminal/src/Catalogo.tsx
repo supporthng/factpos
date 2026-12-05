@@ -20,6 +20,14 @@ function etiquetaOferta(o: Oferta) {
   }
 }
 
+/** Oferta vigente y con existencias para el producto (las de tope agotado no cuentan). */
+function ofertaActiva(catalogo: Catalogo, p: ProductoCatalogo, nivel: number, ahora: Date) {
+  return ofertasPara(catalogo, p, nivel).find((o) => ofertaVigente(o, ahora) && (o.restantes == null || Number(o.restantes) / Number(p.factor) >= 1));
+}
+
+/** Marca de la categoría «Ofertas» (no choca con una categoría real que se llame igual). */
+const CAT_OFERTAS = "\u0000ofertas";
+
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 export function VistaCatalogo({ catalogo, nivel, enCarrito, onAgregar, onCodigo, servidor, agotados, colecciones }: {
@@ -50,12 +58,18 @@ export function VistaCatalogo({ catalogo, nivel, enCarrito, onAgregar, onCodigo,
     return [...m.values()];
   }, [catalogo]);
 
+  // Productos con una oferta vigente: la categoría «Ofertas» va primera y solo aparece si hay alguna
+  const enOferta = useMemo(() => {
+    const ahora = new Date();
+    return new Set(visibles.filter((p) => ofertaActiva(catalogo, p, nivel, ahora)).map((p) => p.presentacionId));
+  }, [catalogo, nivel]);
+
   const lista = useMemo(() => {
     const partes = norm(q.trim()).split(/\s+/).filter(Boolean);
     return visibles.filter((p) =>
-      (!categoria || (p.categoria ?? "Otros") === categoria) &&
+      (!categoria || (categoria === CAT_OFERTAS ? enOferta.has(p.presentacionId) : (p.categoria ?? "Otros") === categoria)) &&
       partes.every((x) => norm(`${p.nombre} ${p.presentacion} ${p.sku} ${p.codigos.join(" ")} ${colecciones?.[p.productoId] ?? ""}`).includes(x)));
-  }, [q, categoria, catalogo, colecciones]);
+  }, [q, categoria, catalogo, colecciones, enOferta]);
   const buscador = useRef<HTMLInputElement>(null);
   // Función estable hacia las tarjetas memorizadas (siempre llama a la versión más reciente)
   const agregarActual = useRef(onAgregar);
@@ -85,6 +99,12 @@ export function VistaCatalogo({ catalogo, nivel, enCarrito, onAgregar, onCodigo,
           {q && <button className="limpiar" onClick={() => setQ("")} aria-label="Limpiar">×</button>}
         </div>
         <div className="chips-categorias">
+          {enOferta.size > 0 && (
+            <button className={"chip-ofertas" + (categoria === CAT_OFERTAS ? " activa" : "")} style={{ "--cat": "#c2410c" } as React.CSSProperties}
+              onClick={() => setCategoria(categoria === CAT_OFERTAS ? null : CAT_OFERTAS)}>
+              <i />Ofertas <span>{enOferta.size}</span>
+            </button>
+          )}
           <button className={!categoria ? "activa" : ""} onClick={() => setCategoria(null)}>Todas <span>{visibles.length}</span></button>
           {categorias.map((c) => (
             <button key={c.nombre} className={categoria === c.nombre ? "activa" : ""} style={{ "--cat": c.color } as React.CSSProperties}
@@ -118,7 +138,7 @@ const TarjetaProducto = memo(function TarjetaProducto({ p, nivel, n, catalogo, s
       const precio = precioPara(p, nivel, catalogo.nivelPredeterminado).precio;
       const ahora = new Date();
       // Ofertas con tope agotadas no se anuncian
-      const oferta = ofertasPara(catalogo, p, nivel).find((o) => ofertaVigente(o, ahora) && (o.restantes == null || Number(o.restantes) / Number(p.factor) >= 1));
+      const oferta = ofertaActiva(catalogo, p, nivel, ahora);
       // La existencia ya viene expresada en la presentación (el servidor divide entre su factor): 48 tragos = 3 botellas
       const stock = Number(p.existencia ?? 0);
       const minimo = Number(p.minimo ?? 0);
