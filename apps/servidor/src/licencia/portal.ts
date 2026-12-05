@@ -1162,10 +1162,13 @@ export async function ultimaVersion(): Promise<Publicada | null> {
 /** Repositorio privado: GitHub entrega una dirección firmada y temporal del archivo. */
 export async function urlDescarga(a: { url: string; descarga: string }) {
   if (!process.env.GITHUB_TOKEN) return a.descarga;
-  const r = await fetch(a.url, { headers: encabezadosGitHub({ accept: "application/octet-stream" }), redirect: "manual", signal: AbortSignal.timeout(15_000) });
-  const lugar = r.headers.get("location");
-  if (!lugar) throw new ErrorNegocio(`No se pudo preparar la descarga (GitHub ${r.status})`, 502);
-  return lugar;
+  try {
+    const r = await fetch(a.url, { headers: encabezadosGitHub({ accept: "application/octet-stream" }), redirect: "manual", signal: AbortSignal.timeout(15_000) });
+    const lugar = r.headers.get("location");
+    if (lugar) return lugar;
+  } catch { /* se usa la dirección pública */ }
+  // Token vencido o revocado (GitHub 401): el repositorio es público y la dirección pública de descarga sirve igual
+  return a.descarga;
 }
 
 /** Apps del verificador (Android / Windows): la última publicada en su etiqueta de Releases. */
@@ -1185,7 +1188,10 @@ export async function urlDescargaVerificador(so: string) {
   const app = APPS_VERIFICADOR[so as keyof typeof APPS_VERIFICADOR];
   if (!app) throw new ErrorNegocio("Plataforma no válida", 404);
   const repo = process.env.FACTPOS_REPO || "supporthng/factpos";
-  const r = await fetch(`https://api.github.com/repos/${repo}/releases/tags/${app.tag}`, { headers: encabezadosGitHub(), signal: AbortSignal.timeout(15_000) });
+  const pedir = (conToken: boolean) => fetch(`https://api.github.com/repos/${repo}/releases/tags/${app.tag}`, {
+    headers: conToken ? encabezadosGitHub() : { "user-agent": "factpos-portal", accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(15_000) });
+  let r = await pedir(true);
+  if (!r.ok && process.env.GITHUB_TOKEN) r = await pedir(false); // token vencido: el repositorio es público
   if (!r.ok) throw new ErrorNegocio(`Todavía no hay una versión publicada (GitHub ${r.status})`, 404);
   const rel = (await r.json()) as { assets: { name: string; url: string; browser_download_url: string }[] };
   const a = rel.assets.find((x) => app.nombre.test(x.name));

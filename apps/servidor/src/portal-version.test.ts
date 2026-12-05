@@ -17,4 +17,12 @@ describe("portal: última versión", () => {
     expect(portal).toMatch(/x\.tag_name === "ultima" \|\| \/\^v\\d\+\\\.\\d\+\\\.\\d\+\$\/\.test\(x\.tag_name\)/);
     expect(portal).toMatch(/FactPOS-Instalador-\(\\d\+\\\.\\d\+\\\.\\d\+\)\\\.zip/);
   });
+
+  it("la descarga no falla con «GitHub 401»: si el token no sirve usa la dirección pública", () => {
+    expect(portal).not.toMatch(/No se pudo preparar la descarga \(GitHub/);
+    expect(portal).toMatch(/Token vencido o revocado \(GitHub 401\)[^\n]*\n\s*return a\.descarga;/);
+  });
+  it("las apps (verificador, vendedor…) también reintentan sin token", () => {
+    expect(portal.match(/process\.env\.GITHUB_TOKEN\) r = await pedir\(false\)/g)?.length).toBe(2);
+  });
 });
