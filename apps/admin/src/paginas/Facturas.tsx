@@ -2,7 +2,8 @@ import { SelectorPeriodo } from "../periodos";
 import { useEffect, useState } from "react";
 import { api, esLocal, hoy, num, puede, rd } from "../api";
 import { htmlCarta, imprimirHtml } from "../impresion";
-import { NuevaFactura, type BaseDuplicada } from "./NuevaFactura";
+import { type BaseDuplicada } from "./NuevaFactura";
+import { NuevaFacturaSegunTipo } from "./NuevaFacturaSegunTipo";
 import { Aviso, Encabezado, SelectorSucursal, Tabla, useDatos } from "../ui";
 
 /**
@@ -112,8 +113,8 @@ export function Facturas() {
     } catch (e) { setAviso((e as Error).message); }
   };
 
-  if (nueva) return <NuevaFactura onCerrar={() => setNueva(false)} onCreada={(id) => { setNueva(false); setRecarga((n) => n + 1); setVer({ id }); }} />;
-  if (duplicando) return <NuevaFactura duplicarDe={duplicando} onCerrar={() => setDuplicando(null)} onCreada={(id) => { setDuplicando(null); setRecarga((n) => n + 1); setVer({ id }); }} />;
+  if (nueva) return <NuevaFacturaSegunTipo onCerrar={() => setNueva(false)} onCreada={(id) => { setNueva(false); setRecarga((n) => n + 1); setVer({ id }); }} />;
+  if (duplicando) return <NuevaFacturaSegunTipo duplicarDe={duplicando} onCerrar={() => setDuplicando(null)} onCreada={(id) => { setDuplicando(null); setRecarga((n) => n + 1); setVer({ id }); }} />;
   return (
     <>
       <Encabezado titulo="Facturas" descripcion="Cree una factura, o busque cualquiera para reimprimirla, modificarla o anularla. Cada tipo se identifica por su prefijo: E (electrónico), B (NCF serie B) y FI- (sin comprobante).">

@@ -1728,3 +1728,21 @@ section.pn-tarjeta { margin-bottom: 14px; }
 @keyframes valeria-p { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
 @media (max-width: 560px) { .valeria-boton span { display: none; } .valeria-boton { padding: 5px; } .valeria-panel { right: 6px; bottom: 6px; } }
 @media print { .valeria-boton, .valeria-panel { display: none !important; } }
+
+/* Mueblería · factura en una sola pantalla (NuevaFacturaMueble). Todo cuelga de .fm: nada afecta a otras pantallas. */
+.contenido main:has(> .fm) { max-width: none; }
+.fm .fm-cab { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; }
+.fm .fm-cab .campo { margin: 0; min-width: 160px; }
+.fm .fm-cab .fm-fecha { width: 130px; min-width: 130px; }
+.fm .fm-cab .fm-tipo { min-width: 260px; }
+.fm .fm-cab .fm-cliente { flex: 1 1 320px; }
+.fm .fm-tabla th, .fm .fm-tabla td { padding: 5px 8px; }
+.fm .fm-tabla .fm-num input { width: 84px; text-align: right; }
+.fm .fm-tabla .fm-vacia td { height: 34px; border-bottom: 1px solid var(--borde, #e5e7eb); }
+.fm .fm-pie { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(260px, .8fr); gap: 12px; align-items: start; }
+.fm .fm-pie .fm-cobro { margin: 0; }
+.fm .fm-total { margin: 0; }
+.fm .fm-total .tv-gran b { font-size: 1.7rem; color: #15803d; }
+.fm .fm-botones { display: flex; gap: 8px; margin-top: 10px; }
+.fm .fm-botones .primario { flex: 1; padding: 12px 16px; font-size: 1.05rem; }
+@media (max-width: 1100px) { .fm .fm-pie { grid-template-columns: 1fr; } }
