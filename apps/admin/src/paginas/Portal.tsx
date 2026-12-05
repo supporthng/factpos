@@ -3,6 +3,11 @@ import { EDICIONES, nombreEdicion } from "@factpos/compartido";
 import { api } from "../api";
 import { Aviso, Encabezado, Kpi, useDatos } from "../ui";
 
+
+/** Mueblería ya no se ofrece en FactPOS (pasó a FactHome): no se puede elegir para clientes nuevos, pero los que ya la tienen la siguen viendo. */
+const EDICIONES_OCULTAS: string[] = ["MUEBLERIA"];
+const edicionesElegibles = (actual: string) => EDICIONES.filter((x) => !EDICIONES_OCULTAS.includes(x.id) || x.id === actual);
+
 /**
  * PORTAL DEL PROVEEDOR · Clientes y licencias.
  * Cada cliente tiene su propia nube; aquí solo se maneja su licencia y la
@@ -286,7 +291,7 @@ function NuevoCliente({ planes, onCerrar, onCreado }: { planes: Plan[]; onCerrar
           <input className="mono" value={c.slug} onChange={(e) => { setSlugTocado(true); set("slug", aSlug(e.target.value)); }} placeholder="royalliquorstore" />
         </label>
         <label className="campo"><span>RNC</span><input value={c.rnc} inputMode="numeric" onChange={(e) => set("rnc", e.target.value.replace(/\D/g, ""))} /></label>
-        <label className="campo"><span>Edición</span><select value={c.edicion} onChange={(e) => set("edicion", e.target.value)}><option value="">FactPOS (estándar)</option>{EDICIONES.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></label>
+        <label className="campo"><span>Edición</span><select value={c.edicion} onChange={(e) => set("edicion", e.target.value)}><option value="">FactPOS (estándar)</option>{edicionesElegibles(c.edicion).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></label>
         <label className="campo"><span>Persona de contacto</span><input value={c.contacto} onChange={(e) => set("contacto", e.target.value)} /></label>
         <label className="campo"><span>Correo</span><input value={c.correo} onChange={(e) => set("correo", e.target.value)} /></label>
         <label className="campo"><span>Teléfono</span><input value={c.telefono} onChange={(e) => set("telefono", e.target.value)} /></label>
@@ -350,7 +355,7 @@ function DetalleCliente({ c, planes, onCambio, onClave }: { c: Cliente; planes: 
         <div className="panel">
           <div className="tres-col">
             <label className="campo"><span>Nombre de la empresa</span><input value={dat.nombre} onChange={(e) => setDat({ ...dat, nombre: e.target.value })} /></label>
-            <label className="campo"><span>Edición</span><select value={dat.edicion} onChange={(e) => setDat({ ...dat, edicion: e.target.value })}><option value="">FactPOS (estándar)</option>{EDICIONES.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></label>
+            <label className="campo"><span>Edición</span><select value={dat.edicion} onChange={(e) => setDat({ ...dat, edicion: e.target.value })}><option value="">FactPOS (estándar)</option>{edicionesElegibles(dat.edicion).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></label>
             <label className="campo"><span>Nombre corto (su dirección)</span><input className="mono" value={dat.slug} disabled={!!c.tunelHost} title={c.tunelHost ? "Ya tiene su dirección fija creada; no se puede cambiar" : undefined} onChange={(e) => setDat({ ...dat, slug: aSlug(e.target.value) })} /></label>
           </div>
           <div className="fila-acciones">
