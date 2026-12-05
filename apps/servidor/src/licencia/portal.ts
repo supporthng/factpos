@@ -423,7 +423,7 @@ export async function rutasPortal(app: FastifyInstance) {
   /** Última versión publicada de FactPOS (GitHub Releases con etiqueta v1.2.3). */
   app.get("/licencias/version", async (req) => {
     const r = await ultimaVersion();
-    if (!r) throw new ErrorNegocio("Todavía no hay versiones publicadas", 404);
+    if (!r) throw new ErrorNegocio(`Todavía no hay versiones publicadas${motivoUltimaVersion() ? ` (${motivoUltimaVersion()})` : ""}`, 404);
     // Con licencia: solo se anuncia la versión a quien el proveedor se la habilitó. Sin ella (prueba) sigue como antes.
     const token = String(req.headers["x-licencia"] ?? "");
     if (token) {
@@ -1109,6 +1109,9 @@ export async function rutasPortal(app: FastifyInstance) {
 // -------------------------------------------------------------------------------------------
 interface Publicada { version: string; notas: string | null; publicada: string | null; asset: { url: string; descarga: string } | null; setup: { url: string; descarga: string; nombre: string } | null; caja?: { url: string; descarga: string; nombre: string } | null; unaPc?: { url: string; descarga: string; nombre: string } | null; ediciones?: Record<string, { url: string; descarga: string; nombre: string }> }
 let cacheVersion: { v: Publicada | null; t: number } | null = null;
+/** Por qué la última consulta de versiones a GitHub no dio nada (para el mensaje de «Todavía no hay versiones publicadas»). */
+let motivoVersion: string | null = null;
+export const motivoUltimaVersion = () => motivoVersion;
 const encabezadosGitHub = (extra: Record<string, string> = {}) => ({
   "user-agent": "factpos-portal", accept: "application/vnd.github+json",
   ...(process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}), ...extra,
@@ -1117,7 +1120,11 @@ export async function ultimaVersion(): Promise<Publicada | null> {
   if (cacheVersion && Date.now() - cacheVersion.t < 10 * 60_000) return cacheVersion.v;
   const repo = process.env.FACTPOS_REPO || "supporthng/factpos";
   try {
-    const r = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=20`, { headers: encabezadosGitHub(), signal: AbortSignal.timeout(15_000) });
+    const pedir = (conToken: boolean) => fetch(`https://api.github.com/repos/${repo}/releases?per_page=20`, {
+      headers: conToken ? encabezadosGitHub() : { "user-agent": "factpos-portal", accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(15_000) });
+    let r = await pedir(true);
+    // Un token vencido o revocado hace que GitHub rechace la consulta aunque el repositorio sea público: se reintenta sin token
+    if (!r.ok && process.env.GITHUB_TOKEN) r = await pedir(false);
     if (!r.ok) throw new Error(`GitHub ${r.status}`);
     const lista = (await r.json()) as { tag_name: string; draft: boolean; body: string | null; published_at: string | null;
       assets: { name: string; url: string; browser_download_url: string; updated_at?: string }[] }[];
@@ -1144,9 +1151,11 @@ export async function ultimaVersion(): Promise<Publicada | null> {
         const m = x.name.match(/^FactPOS-(?!Caja-|UnaPC-|MonoCaja-|Individual-|Setup)(.+)-Setup\.exe$/i);
         return m ? [[m[1].toLowerCase(), { url: x.url, descarga: x.browser_download_url, nombre: x.name }]] : [];
       })) as Record<string, { url: string; descarga: string; nombre: string }> } : null;
+    motivoVersion = v ? null : "no hay un FactPOS-Instalador-X.Y.Z.zip en «ultima» ni en una publicación vX.Y.Z";
     cacheVersion = { v, t: Date.now() };
     return v;
-  } catch {
+  } catch (e) {
+    motivoVersion = `no se pudo leer GitHub: ${(e as Error).message}`;
     return cacheVersion?.v ?? null;
   }
 }
