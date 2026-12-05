@@ -86,6 +86,11 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
     if (config.tipoNegocio !== "MUEBLERIA") return;
     api<Record<string, string>>(ajustes.servidor, `/cajas/${ajustes.cajaId}/colecciones`).then(setColecciones).catch(() => {});
   }, [ajustes, config.tipoNegocio]);
+  // Precios al día: hora de la última descarga completa del catálogo y si la última vez falló (se muestra en el encabezado)
+  const [catalogoHora, setCatalogoHora] = useState<Date | null>(null);
+  const [catalogoFallo, setCatalogoFallo] = useState(false);
+  const versionCatalogo = useRef<string | null>(null);
+  const catalogoDescargadoEn = useRef(0);
   const [lineas, setLineas] = useState<Linea[]>([]);
   const [sel, setSel] = useState(-1);
   const [cliente, setCliente] = useState<Cliente | null>(null);
@@ -143,6 +148,10 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
       for (const [id, n] of ahora) if (n <= 0) anunciadas.current.add(id);
     }
     restantesPrevias.current = ahora;
+    versionCatalogo.current = c.version;
+    catalogoDescargadoEn.current = Date.now();
+    setCatalogoHora(new Date());
+    setCatalogoFallo(false);
     setCatalogo(c);
     guardarCache(ajustes, "catalogo", c); // para poder vender si se cae el servidor
   }, [ajustes, anunciar]);
@@ -170,10 +179,11 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
       try {
         if (++vuelta % 3 === 0) { refrescarExistencias().catch(() => {}); cargarColecciones(); } // cada 30 s: lo que venden las otras cajas
         const v = await api<{ version: string }>(ajustes.servidor, `/cajas/${ajustes.cajaId}/catalogo/version`);
-        setCatalogo((actual) => {
-          if (actual && actual.version !== v.version) cargarCatalogo();
-          return actual;
-        });
+        // Cambió la versión del servidor, o hace más de 5 minutos que no se baja el catálogo completo (red de seguridad:
+        // si algún cambio no se notara por la versión, los precios nuevos llegan igual en pocos minutos)
+        if (versionCatalogo.current === null || versionCatalogo.current !== v.version || Date.now() - catalogoDescargadoEn.current > 5 * 60_000) {
+          await cargarCatalogo().catch(() => setCatalogoFallo(true));
+        }
       } catch { /* sin conexión: se sigue vendiendo con el catálogo actual */ }
     }, 10000); // cada 10 s: así las demás cajas ven pronto una oferta agotada
     return () => clearInterval(t);
@@ -657,6 +667,17 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
           <div className="pv-fecha"><dt>{reloj.fecha}</dt><dd>{reloj.hora}</dd></div>
           <div className="pv-turno-estado"><dt>Turno</dt><dd><i />Caja abierta</dd></div>
           {versionApp && <div className="pv-version"><dt>Versión</dt><dd>v{versionApp}</dd></div>}
+          {catalogoHora && (
+            <div className="pv-version" title="Hora de la última actualización de precios y productos. Toque para actualizar ahora.">
+              <dt>Precios</dt>
+              <dd>
+                <button type="button" style={{ background: "none", border: 0, padding: 0, color: catalogoFallo ? "#b42318" : "inherit", font: "inherit", cursor: "pointer" }}
+                  onClick={() => { cargarCatalogo().catch(() => setCatalogoFallo(true)); }}>
+                  {catalogoFallo ? "Sin actualizar ⟳" : catalogoHora.toLocaleTimeString("es-DO", { hour: "numeric", minute: "2-digit" }) + " ⟳"}
+                </button>
+              </dd>
+            </div>
+          )}
         </dl>
         <EstadoServidor />
         <nav className="pv-barra-acciones" aria-label="Opciones de la caja">
