@@ -37,7 +37,7 @@ ${cabecera("inicio")}
     <span class="etq"><i></i>Facturación electrónica e-CF · DGII</span>
     <h1>Tu tienda, tus cajas y tu inventario <em>en un solo panel</em>.</h1>
     <p class="sub">Caja rápida, comprobantes fiscales electrónicos, varias sucursales y precios al instante. Cada tienda sigue vendiendo aunque se caiga el internet.</p>
-    <div class="acc"><a class="btn p" href="/entrar#inicio">Iniciar sesión</a><a class="btn s" href="/licencias/descargar-instalador">Descargar</a><a class="btn s" href="/demo">Probar la demo</a></div>
+    <div class="acc"><a class="btn p" href="/entrar#inicio">Iniciar sesión</a><a class="btn s" href="https://www.onetechrd.com/factpos?registro=1">Descargar</a><a class="btn s" href="/demo">Probar la demo</a></div>
   </div>
   <div class="consola" aria-hidden="true">
     <div class="barra"><i></i><i></i><i></i></div>
@@ -120,7 +120,7 @@ ${cabecera("inicio")}
       <span class="etq"><i></i>Disfrute su demo por 15 días</span>
       <h2 style="margin-bottom:8px">Descargue FactPOS para Windows</h2>
       <p style="margin:0 0 20px">Descargue el instalador completo (servidor, caja y administración) y disfrute su demo por 15 días, sin pagar y sin tarjeta. Cuando quiera seguir, activamos su licencia.</p>
-      <div class="acc" style="justify-content:flex-start"><a class="btn p" href="/licencias/descargar-instalador">Descargar y disfrutar 15 días de demo</a><a class="btn s" href="/demo">Probar la demo en el navegador</a></div>
+      <div class="acc" style="justify-content:flex-start"><a class="btn p" href="https://www.onetechrd.com/factpos?registro=1">Descargar y disfrutar 15 días de demo</a><a class="btn s" href="/demo">Probar la demo en el navegador</a></div>
     </div>
     <ol style="margin:0;padding-left:20px;color:#a9bacb;display:grid;gap:8px;font-size:15px">
       <li>Descargue y abra el instalador.</li>
