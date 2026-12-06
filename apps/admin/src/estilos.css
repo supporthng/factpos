@@ -1075,6 +1075,8 @@ input:focus, select:focus { box-shadow: 0 0 0 4px color-mix(in srgb, var(--prima
   .tabla-tarjetas td:not(:first-child)::before { content: attr(data-etiqueta); display: block; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--suave); margin-bottom: 1px; }
   .tabla-tarjetas td:not(:first-child) { font-weight: 600; }
   .tabla-tarjetas .oculto-movil { display: none; }
+  .tabla-tarjetas td.completa-movil { grid-column: 1 / -1; font-weight: 400; }
+  .tabla-tarjetas td.completa-movil::before { display: none; }
   .tabla-contenedor:has(.tabla-tarjetas) { overflow-x: visible; }
 }
 

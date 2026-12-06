@@ -135,7 +135,7 @@ export function Facturas() {
       </div>
       <Aviso texto={lista.error || aviso} />
       <Tabla
-        filas={lista.datos ?? []} clave={(f) => f.id} vacio="No hay facturas con este filtro."
+        filas={lista.datos ?? []} clave={(f) => f.id} vacio="No hay facturas con este filtro." tarjetas
         columnas={[
           { titulo: "Comprobante", valor: (f) => <><button className="enlace" onClick={() => setVer({ id: f.id })}>{f.comprobante ?? `Nº ${f.numero}`}</button><div className="suave">{prefijo(f.tipo)} · {NOMBRE[f.tipo] ?? f.tipo}</div></> },
           { titulo: "Fecha", valor: (f) => fecha(f.fecha) },
@@ -143,7 +143,7 @@ export function Facturas() {
           { titulo: "Cliente", valor: (f) => f.cliente ?? "Mostrador" },
           { titulo: "Total", der: true, valor: (f) => rd(f.total) },
           { titulo: "Estado", valor: (f) => <span className={"pastilla " + (f.anulada ? "alerta" : "ok")}>{f.anulada ? "Anulada" : "Emitida"}</span> },
-          { titulo: "Acciones", valor: (f) => (
+          { titulo: "Acciones", completaMovil: true, valor: (f) => (
             <div className="fila-acciones" style={{ flexWrap: "wrap", gap: 4, margin: 0 }}>
               <button className="boton chico" onClick={() => setVer({ id: f.id })}>Ver</button>
               <button className="boton chico" onClick={() => setVer({ id: f.id, accion: "imprimir" })}>Imprimir</button>
