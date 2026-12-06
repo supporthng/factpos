@@ -19,12 +19,12 @@ import { guardarRespaldoPausadas, leerRespaldoPausadas } from "./pausadas-respal
 import { Barra } from "./Comandas";
 import { Aforo, aforoLleno, etiquetaAforo, useAforo } from "./Aforo";
 import { Cuentas, type PlanCobro } from "./Cuentas";
-import { TAMANOS, leerTamano, guardarTamano, leerTema, guardarTema, type Tamano, type Tema } from "./escala";
+import { TAMANOS, tamanoCabe, tamanoEfectivo, guardarTamano, leerTema, guardarTema, type Tamano, type Tema } from "./escala";
 import { guardarCache, leerCache, useConexion, disponibleCupo, pedirExistencia, exportarPendientes } from "./contingencia";
 
 /** Tamaño de letra y tema de esta terminal (además del ajuste automático a la pantalla). */
 export function TamanoPantalla() {
-  const [t, setT] = useState<Tamano>(leerTamano());
+  const [t, setT] = useState<Tamano>(tamanoEfectivo());
   const [tema, setTema] = useState<Tema>(leerTema());
   return (
     <>
@@ -32,9 +32,11 @@ export function TamanoPantalla() {
         <span className="suave">Tamaño de letra de esta terminal</span>
         <div className="selector-modo">
           {(Object.keys(TAMANOS) as Tamano[]).map((k) => (
-            <button key={k} className={t === k ? "activo" : ""} onClick={() => { setT(k); guardarTamano(k); }}>{TAMANOS[k].nombre}</button>
+            <button key={k} className={t === k ? "activo" : ""} disabled={!tamanoCabe(k)} title={tamanoCabe(k) ? undefined : "No cabe en esta pantalla"}
+              onClick={() => { setT(k); guardarTamano(k); }}>{TAMANOS[k].nombre}</button>
           ))}
         </div>
+        {(Object.keys(TAMANOS) as Tamano[]).some((k) => !tamanoCabe(k)) && <span className="suave pequeno">Los tamaños apagados no caben en esta pantalla: se cortaría el carrito.</span>}
       </div>
       <div className="tamano-pantalla">
         <span className="suave">Colores de la pantalla</span>

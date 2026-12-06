@@ -25,18 +25,40 @@ export function guardarTamano(t: Tamano) {
   aplicarEscala();
 }
 
-export function aplicarEscala() {
+/** Escala automática según la pantalla, sin el tamaño elegido por el usuario. */
+function escalaAuto() {
   const bruto = Math.min(window.innerWidth / BASE_ANCHO, window.innerHeight / BASE_ALTO);
   // En pantallas grandes (Full HD, 2K) crece solo un poco: antes llenaba todo y se veía enorme
-  const auto = bruto > 1 ? 1 + (bruto - 1) * 0.3 : bruto;
-  const escala = Math.max(0.5, Math.min(2, auto * TAMANOS[leerTamano()].factor));
+  return bruto > 1 ? 1 + (bruto - 1) * 0.3 : bruto;
+}
+
+/** Espacio mínimo (en píxeles de diseño) que necesita la caja para verse completa: por debajo, se corta el carrito y el cobro. */
+const MIN_ANCHO_DISENO = 1280;
+const MIN_ALTO_DISENO = 720;
+
+/** ¿Cabe la caja completa en esta pantalla con ese tamaño? «Grande» y «Muy grande» no caben en pantallas pequeñas. */
+export function tamanoCabe(t: Tamano): boolean {
+  const f = TAMANOS[t].factor;
+  if (f <= 1) return true;
+  const e = Math.max(0.5, Math.min(2, escalaAuto() * f));
+  return window.innerWidth / e >= MIN_ANCHO_DISENO && window.innerHeight / e >= MIN_ALTO_DISENO;
+}
+
+/** El tamaño elegido, o «Automático» si ese ya no cabe en esta pantalla (así una caja que lo tenía guardado no queda cortada). */
+export function tamanoEfectivo(): Tamano {
+  const t = leerTamano();
+  return tamanoCabe(t) ? t : "normal";
+}
+
+export function aplicarEscala() {
+  const escala = Math.max(0.5, Math.min(2, escalaAuto() * TAMANOS[tamanoEfectivo()].factor));
   document.documentElement.style.setProperty("--escala", escala.toFixed(3));
   // Alto y ancho reales de la ventana en píxeles de diseño (ya divididos por la escala): no dependen de cómo cada versión del
   // navegador interprete «vh» dentro de un elemento con zoom (en algunas pantallas la caja quedaba a medias y sobraba espacio abajo)
   document.documentElement.style.setProperty("--alto-ventana", (window.innerHeight / escala).toFixed(1) + "px");
   document.documentElement.style.setProperty("--ancho-ventana", (window.innerWidth / escala).toFixed(1) + "px");
   // Con «Grande» o «Muy grande» los nombres del carrito crecen solo un poco (la tercera parte): se compensa el resto del zoom
-  const f = TAMANOS[leerTamano()].factor;
+  const f = TAMANOS[tamanoEfectivo()].factor;
   document.documentElement.style.setProperty("--comp-nombres", (f > 1 ? (1 + (f - 1) * 0.35) / f : 1).toFixed(3));
 }
 
