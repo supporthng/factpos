@@ -123,7 +123,7 @@ export function Vacio({ texto }: { texto: string }) {
 }
 
 /** Tabla genérica a partir de filas y columnas. */
-export interface Columna<T> { titulo: string; valor: (f: T) => React.ReactNode; der?: boolean; ancho?: string; /** En el celular (modo tarjetas) no se muestra */ ocultoMovil?: boolean }
+export interface Columna<T> { titulo: string; valor: (f: T) => React.ReactNode; der?: boolean; ancho?: string; /** En el celular (modo tarjetas) no se muestra */ ocultoMovil?: boolean; /** En el celular (modo tarjetas) ocupa todo el ancho de la tarjeta, sin etiqueta (p. ej. una fila de botones) */ completaMovil?: boolean }
 /** `tarjetas`: en el celular cada fila se vuelve una tarjeta (primera columna arriba, las demás en cuadrícula) y no hay que desplazarse de lado. */
 export function Tabla<T>({ filas, columnas, clave, vacio = "Sin datos", tarjetas = false }: { filas: T[]; columnas: Columna<T>[]; clave: (f: T, i: number) => string; vacio?: string; tarjetas?: boolean }) {
   if (!filas.length) return <Vacio texto={vacio} />;
@@ -135,7 +135,7 @@ export function Tabla<T>({ filas, columnas, clave, vacio = "Sin datos", tarjetas
         </thead>
         <tbody>
           {filas.map((f, i) => (
-            <tr key={clave(f, i)}>{columnas.map((c) => <td key={c.titulo} data-etiqueta={c.titulo} className={(c.der ? "der" : "") + (c.ocultoMovil ? " oculto-movil" : "")}>{c.valor(f)}</td>)}</tr>
+            <tr key={clave(f, i)}>{columnas.map((c) => <td key={c.titulo} data-etiqueta={c.titulo} className={(c.der ? "der" : "") + (c.ocultoMovil ? " oculto-movil" : "") + (c.completaMovil ? " completa-movil" : "")}>{c.valor(f)}</td>)}</tr>
           ))}
         </tbody>
       </table>
