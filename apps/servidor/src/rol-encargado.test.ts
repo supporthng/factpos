@@ -13,8 +13,8 @@ describe("Rol «Encargado»", () => {
     expect(sql).toContain("NOT EXISTS");
     expect(sql).toContain("lower(r.nombre) = 'encargado'");
   });
-  it("tiene lo que pidió el cliente: productos, ajuste de inventario y anular facturas", () => {
-    expect(permisos).toEqual(expect.arrayContaining(["admin.productos", "admin.inventario", "admin.facturas", "venta.anular"]));
+  it("tiene lo que pidió el cliente: productos, precios, compras, inventario, facturas, anular, reportes y cierres", () => {
+    expect(permisos).toEqual(expect.arrayContaining(["admin.productos", "admin.precios", "admin.compras", "admin.inventario", "admin.facturas", "venta.anular", "admin.reportes", "admin.cierres"]));
   });
   it("no recibe permisos de más: ni usuarios, ni configuración, ni fiscal", () => {
     expect(permisos).not.toContain("*");
