@@ -25,6 +25,7 @@ export async function ejecutarAnulacion(s: SolicitudAnulacion, sucursalId: strin
       if (!t.rowCount) throw new SinTurno();
       await anularVenta(c, { cajaId: t.rows[0].caja_id, ventaId: s.ventaId, usuarioId: s.usuarioId, supervisorId: s.usuarioId, motivo: s.motivo, corregir: false });
     });
+    void import("../correo/envios.js").then((m) => m.procesarEnvios()).catch(() => {}); // aviso por correo de la anulación, al instante; si falla no afecta la anulación
     return { estado: "APLICADA", mensaje: "Anulada en la sucursal" };
   } catch (e) {
     if (e instanceof SinTurno) return { estado: "ESPERA", mensaje: "Esperando que se abra una caja en la sucursal" };

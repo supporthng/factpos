@@ -358,7 +358,9 @@ export async function rutasCentralSync(app: FastifyInstance) {
     await cerrarSinComunicacion(b.sucursalId);
     if ((await canales()).length) await avisarPendientes((m) => req.log.warn(m)).catch(() => 0);
     // Llegaron cierres de caja: se envían por correo de una vez (sin esperar la vigilancia)
-    if (b.items.some((i) => i.tabla === "turnos")) {
+    // Llegó una factura anulada (nota de crédito completa): su aviso por correo también sale de una vez
+    const llegoAnulacion = b.items.some((i) => i.tabla === "ventas" && ["E34", "ANU"].includes(i.payload?.venta?.tipo_documento) && !i.payload?.venta?.parcial);
+    if (b.items.some((i) => i.tabla === "turnos") || llegoAnulacion) {
       await Promise.race([procesarEnvios((m) => req.log.warn(m)).catch(() => null), new Promise((r) => setTimeout(r, 8000))]);
     }
     return { aplicados, errores };
