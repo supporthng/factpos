@@ -40,7 +40,7 @@ describe("Anular desde el celular: solicitud a la sucursal", () => {
     expect(sync).toContain('app.post("/central/sync/anulaciones/:id/resultado"');
     const cuerpo = sync.slice(sync.indexOf('app.post("/central/sync/anulaciones/:id/resultado"'));
     expect(cuerpo.indexOf("await verificarConexion(req, b.sucursalId);")).toBeGreaterThan(-1);
-    expect(app).toContain("/central/sync/anulaciones/");
+    expect(app).toContain("/^\\/central\\/sync\\/anulaciones\\/[0-9a-f-]{36}\\/resultado$/.test(ruta)");
   });
   it("el servidor de la sucursal usa la función de siempre y espera si no hay caja abierta", () => {
     expect(worker).toContain("await anularVenta(c, {");
