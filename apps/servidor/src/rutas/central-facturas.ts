@@ -98,7 +98,10 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
               (SELECT COUNT(*)::int FROM ventas n WHERE n.venta_origen_id = v.id AND n.parcial) AS "devolucionesParciales",
               (SELECT jsonb_build_object('numero', n.numero_interno, 'fecha', n.creado_en, 'motivo', n.motivo, 'por', ua.nombre)
                  FROM ventas n LEFT JOIN usuarios ua ON ua.id = n.usuario_id
-                WHERE n.venta_origen_id = v.id AND NOT n.parcial AND n.tipo_documento IN ('E34','ANU') LIMIT 1) AS anulacion
+                WHERE n.venta_origen_id = v.id AND NOT n.parcial AND n.tipo_documento IN ('E34','ANU') LIMIT 1) AS anulacion,
+              (SELECT jsonb_build_object('estado', a.estado, 'motivo', a.motivo, 'fecha', a.solicitado_en, 'mensaje', a.mensaje, 'por', us.nombre)
+                 FROM anulaciones_solicitadas a JOIN usuarios us ON us.id = a.solicitado_por
+                WHERE a.venta_id = v.id ORDER BY a.solicitado_en DESC LIMIT 1) AS "solicitudAnulacion"
          FROM ventas v JOIN sucursales s ON s.id = v.sucursal_id LEFT JOIN cajas c ON c.id = v.caja_id LEFT JOIN usuarios u ON u.id = v.usuario_id
          LEFT JOIN clientes cl ON cl.id = v.cliente_id
         WHERE v.id = $1`, [id]);
@@ -233,14 +236,49 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
     });
   });
 
-  /** Anular desde la administración de la sucursal (donde están las cajas y el inventario). */
+  /** Solicitud de anulación: el servidor de la sucursal la recoge, anula con la función de siempre y avisa el resultado. */
+  const solicitarAnulacion = async (empresa: string, usuarioId: string, v: { id: string; sucursal_id: string }, motivo: string) => {
+    const ya = await pool.query("SELECT 1 FROM ventas WHERE venta_origen_id = $1 AND tipo_documento IN ('E34','ANU') AND NOT parcial", [v.id]);
+    if (ya.rowCount) throw new ErrorNegocio("Esta factura ya fue anulada", 409);
+    await pool.query(
+      `UPDATE anulaciones_solicitadas SET estado = 'VENCIDA', resuelto_en = now(), mensaje = 'Venció: no se pudo ejecutar en 24 horas'
+        WHERE venta_id = $1 AND estado = 'PENDIENTE' AND solicitado_en < now() - interval '24 hours'`, [v.id]);
+    const id = uuidv7();
+    try {
+      await pool.query(
+        `INSERT INTO anulaciones_solicitadas (id, empresa_id, sucursal_id, venta_id, motivo, solicitado_por) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [id, empresa, v.sucursal_id, v.id, motivo, usuarioId]);
+    } catch (e) {
+      if ((e as { code?: string }).code === "23505") throw new ErrorNegocio("Ya hay una solicitud de anulación pendiente para esta factura", 409);
+      throw e;
+    }
+    await pool.query(
+      `INSERT INTO auditoria (id, sucursal_id, usuario_id, autorizado_por, accion, entidad, entidad_id, detalle) VALUES ($1,$2,$3,$3,'venta.anular.solicitada','venta',$4,$5)`,
+      [uuidv7(), v.sucursal_id, usuarioId, v.id, JSON.stringify({ motivo, solicitud: id })]);
+    return { solicitada: true, id, estado: "PENDIENTE" };
+  };
+
+  /** Cancela la solicitud pendiente (si el servidor de la sucursal aún no la ejecutó). */
+  app.post("/central/facturas/:id/cancelar-anulacion", async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    if (!tienePermiso(permisos(req), "venta.anular")) throw new ErrorNegocio("Requiere permiso de supervisor", 403);
+    await cargar(req, id);
+    const r = await pool.query(
+      `UPDATE anulaciones_solicitadas SET estado = 'CANCELADA', resuelto_en = now(), mensaje = 'Cancelada por quien la pidió'
+        WHERE venta_id = $1 AND estado = 'PENDIENTE'`, [id]);
+    if (!r.rowCount) throw new ErrorNegocio("No hay una solicitud pendiente: puede que ya se haya ejecutado", 409);
+    return { ok: true };
+  });
+
+  /** Anular desde la administración de la sucursal (donde están las cajas y el inventario); desde la nube o el celular deja una solicitud. */
   app.post("/central/facturas/:id/anular", async (req) => {
     const { id } = z.object({ id: uuid }).parse(req.params);
     const b = z.object({ motivo: z.string().trim().min(10, "Explique el motivo (mínimo 10 caracteres)").max(200) }).parse(req.body);
     if (!tienePermiso(permisos(req), "venta.anular")) throw new ErrorNegocio("Anular una factura requiere permiso de supervisor", 403);
     const v = await cargar(req, id);
     if (config.modo !== "sucursal" && v.sucursal_id !== sucursalPropia()) {
-      throw new ErrorNegocio("La anulación se hace en la administración de la sucursal (su servidor): allí están la caja y el inventario de esa factura.", 409);
+      // Desde la nube (o el celular): se deja una solicitud y el servidor de la sucursal la ejecuta en su siguiente consulta (cada ~15 s)
+      return solicitarAnulacion(empresaDe(req), usuarioDe(req), v, b.motivo);
     }
     const usuarioId = usuarioDe(req);
     return enTransaccion(async (c) => {

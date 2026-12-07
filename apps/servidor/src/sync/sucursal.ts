@@ -7,6 +7,7 @@ import { aplicarFilas, aplicarKardex, modoSincronizacion, type Modo } from "./ap
 import { guardarCertificado, huellaEnUso, type FilaCertificado } from "../fiscal/certificado-guardado.js";
 import { quitarCertificado, usarCertificado } from "../fiscal/firma.js";
 import { correoListo } from "../correo/transporte.js";
+import { atenderAnulaciones, type SolicitudAnulacion } from "./anulaciones.js";
 
 /**
  * Sincronización del servidor de una sucursal con la central en la nube.
@@ -198,6 +199,8 @@ export interface Cambios {
   licencia?: { token: string | null; instalacionId: string; pruebaDesde: string };
   /** Versión de FactPOS del servidor principal (las sucursales lo siguen) */
   versionPrincipal?: string;
+  /** Anulaciones pedidas desde la nube o el celular para esta sucursal */
+  anulaciones?: SolicitudAnulacion[];
 }
 
 /** Aplica en esta base un paquete de cambios de la central (todo o nada). */
@@ -234,16 +237,18 @@ export async function aplicarCambios(d: Cambios) {
   }
 }
 
-export async function bajar(): Promise<{ filas: number; version: number; certificadoCentral?: string | null }> {
+export async function bajar(): Promise<{ filas: number; version: number; certificadoCentral?: string | null; anulaciones?: SolicitudAnulacion[] }> {
   const { sucursalId } = configSync();
   let desde = await leerCursor("central_seguro");
   let desdeKardex = await leerCursor("kardex_seguro");
   let filas = 0, version = desde, versionKardex = desdeKardex;
   let certificadoCentral: string | null | undefined;
+  let anulaciones: SolicitudAnulacion[] | undefined;
   for (let pagina = 0; pagina < 200; pagina++) {
     const d: Cambios = await pedir(`/central/sync/cambios?sucursalId=${sucursalId}&desde=${desde}&desdeKardex=${desdeKardex}`);
     filas += await aplicarCambios(d);
     certificadoCentral = d.certificado;
+    anulaciones = d.anulaciones;
     if (d.licencia) await guardarLicenciaDeCentral(d.licencia).catch(() => {});
     if (!process.env.VERCEL) seguirAlPrincipal(d.versionPrincipal, console.log);
     version = Number(d.version);
@@ -266,7 +271,7 @@ export async function bajar(): Promise<{ filas: number; version: number; certifi
     await guardarCursor(pool, "central_seguro", seguro.v);
     await guardarCursor(pool, "kardex_seguro", seguro.k);
   }
-  return { filas, version, certificadoCentral };
+  return { filas, version, certificadoCentral, anulaciones };
 }
 
 // ---------------------------------------------------------------- CICLO
@@ -343,6 +348,7 @@ async function vueltaCompleta() {
     const b = await bajar();
     await avisarErrorBajada(null);
     await avisarEquipo().catch(() => {});   // versión de este servidor y de sus verificadores (nunca detiene la sincronización)
+    await atenderAnulaciones(pedir, configSync().sucursalId, b.anulaciones).catch(() => {});   // anulaciones pedidas desde el celular o la nube (nunca detiene la sincronización)
     await marca("ultima_bajada = now(), ultimo_error = $2", [s.errores ? `${s.errores} elemento(s) no se pudieron subir; se reintentan` : null]);
     // Si la central tiene otro certificado, se pide ya (sin esperar los 10 minutos)
     const enUso = huellaEnUso();

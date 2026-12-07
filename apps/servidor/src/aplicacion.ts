@@ -183,7 +183,7 @@ export async function crearApp() {
       // Se hace en la nube: el servidor la reenvía solo (después de revisar la sesión y los permisos de aquí)
       const reenviar = config.modo === "sucursal" && syncActiva() && metodo !== "GET" && metodo !== "HEAD" && soloEnLaNube(metodo, ruta);
       if (reenviar && ruta.startsWith("/central/alta/")) return rep.code(409).send({ error: "El alta de equipos se hace en la Administración en la nube." });
-      if (ruta === "/central/entrar" || ruta === "/central/recuperar/solicitar" || ruta === "/central/recuperar/confirmar" || ruta === "/central/sync/subir" || ruta === "/central/sync/admin" || ruta === "/central/sync/equipo" || ruta === "/central/sync/cambios" || ruta === "/central/sync/certificado" || ruta === "/central/vigilancia"
+      if (ruta === "/central/entrar" || ruta === "/central/recuperar/solicitar" || ruta === "/central/recuperar/confirmar" || ruta === "/central/sync/subir" || ruta === "/central/sync/admin" || ruta === "/central/sync/equipo" || ruta === "/central/sync/cambios" || ruta === "/central/sync/certificado" || /^\/central\/sync\/anulaciones\/[0-9a-f-]{36}\/resultado$/.test(ruta) || ruta === "/central/vigilancia"
         || ruta === "/central/dispositivo/solicitar" || ruta === "/central/dispositivo/estado" || ruta === "/central/alta/solicitar" || ruta === "/central/alta/estado" || ruta === "/central/alta/canjear" || ruta === "/central/alta/verificar" || ruta === "/central/inicio") return;
       const s = leerSesionAdmin(req);
       if (!s) return rep.code(401).send({ error: "Inicie sesión en la administración", sesion: true });

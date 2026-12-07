@@ -17,6 +17,8 @@ interface Detalle {
   id: string; numero: number; tipoDocumento: string; numeroDocumento: string | null; fecha: string; sucursal: string; caja: string | null; cajero: string | null;
   subtotal: string; descuento: string; itbis: string; total: string; notas: string | null; anulada: boolean;
   anulacion: { numero: number; fecha: string; motivo: string; por: string | null } | null;
+  /** Última solicitud de anulación hecha desde la nube o el celular (el servidor de la sucursal la ejecuta) */
+  solicitudAnulacion?: { estado: "PENDIENTE" | "APLICADA" | "FALLIDA" | "CANCELADA" | "VENCIDA"; motivo: string; fecha: string; mensaje: string | null; por: string | null } | null;
   cliente: { id: string; nombre: string; documento: string | null } | null;
   clienteCorreo?: string | null; clienteCorreosEnvio?: string[]; clienteTelefono?: string | null;
   sucursalId?: string;
@@ -211,9 +213,9 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
     if (v.trim().length < 2) return setRes([]);
     try { setRes(await api(`/central/cxc/buscar?q=${encodeURIComponent(v.trim())}`)); } catch { setRes([]); }
   };
-  const ejecutar = async (f: () => Promise<unknown>, ok: string) => {
+  const ejecutar = async (f: () => Promise<unknown>, ok: string | ((r: any) => string)) => {
     setOcupado(true); setMsg("");
-    try { await f(); setMsg(ok); setModo("ver"); setMotivo(""); onCambio(); recargar(); } catch (e) { setMsg((e as Error).message); }
+    try { const r = await f(); setMsg(typeof ok === "function" ? ok(r) : ok); setModo("ver"); setMotivo(""); onCambio(); recargar(); } catch (e) { setMsg((e as Error).message); }
     setOcupado(false);
   };
   const guardar = () => ejecutar(() => api(`/central/facturas/${id}`, {
@@ -222,7 +224,16 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
   const devolver = () => ejecutar(() => api(`/central/facturas/${id}/devolver`, { metodo: "POST", cuerpo: {
     motivo, lineas: Object.entries(cantDev).filter(([, c]) => Number(c) > 0).map(([linea, cantidad]) => ({ linea: Number(linea), cantidad: String(Number(cantidad)) })),
   } }), "Devolución registrada: se emitió la nota de crédito por lo devuelto");
-  const anular = () => ejecutar(() => api(`/central/facturas/${id}/anular`, { metodo: "POST", cuerpo: { motivo } }), "Factura anulada");
+  // Desde la nube o el celular la anulación es una solicitud: el servidor de la sucursal la ejecuta en su siguiente consulta (~15 s)
+  const anular = () => ejecutar(() => api(`/central/facturas/${id}/anular`, { metodo: "POST", cuerpo: { motivo } }),
+    (r) => r?.solicitada ? "Solicitud enviada a la sucursal: se anulará en menos de un minuto" : "Factura anulada");
+  const cancelarSolicitud = () => ejecutar(() => api(`/central/facturas/${id}/cancelar-anulacion`, { metodo: "POST" }), "Solicitud cancelada");
+  // Mientras la solicitud espera, se vuelve a mirar cada 10 segundos para mostrar el resultado
+  useEffect(() => {
+    if (d?.solicitudAnulacion?.estado !== "PENDIENTE") return;
+    const t = setTimeout(recargar, 10_000);
+    return () => clearTimeout(t);
+  }, [d]);
 
   // Pagar: una factura a crédito con saldo pendiente se abona aquí (queda el recibo de ingreso, igual que desde Cuentas por cobrar)
   const [pendiente, setPendiente] = useState<number | null>(null);
@@ -326,6 +337,14 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
             <span className="suave">{d.sucursal}{d.caja ? ` · ${d.caja}` : ""} · {fecha(d.fecha)}{d.cajero ? ` · ${d.cajero}` : ""}</span><br />
             Cliente: {d.cliente ? `${d.cliente.nombre}${d.cliente.documento ? ` (${d.cliente.documento})` : ""}` : "Mostrador"}</p>
           {d.anulacion && <p className="nota">Anulada el {fecha(d.anulacion.fecha)}{d.anulacion.por ? ` por ${d.anulacion.por}` : ""}: {d.anulacion.motivo}</p>}
+          {!d.anulada && d.solicitudAnulacion?.estado === "PENDIENTE" && (
+            <div className="nota">Anulación solicitada{d.solicitudAnulacion.por ? ` por ${d.solicitudAnulacion.por}` : ""} el {fecha(d.solicitudAnulacion.fecha)}: esperando a la sucursal
+              {d.solicitudAnulacion.mensaje ? ` (${d.solicitudAnulacion.mensaje})` : ""}. Se anula sola cuando su servidor esté en línea y tenga una caja abierta.
+              {puede("venta.anular") && <> <button className="boton chico" disabled={ocupado} onClick={cancelarSolicitud}>Cancelar solicitud</button></>}</div>
+          )}
+          {!d.anulada && d.solicitudAnulacion?.estado === "FALLIDA" && <Aviso tipo="error" texto={`No se pudo anular en la sucursal: ${d.solicitudAnulacion.mensaje ?? "sin detalle"}`} />}
+          {!d.anulada && d.solicitudAnulacion?.estado === "VENCIDA" && <Aviso tipo="error" texto="La solicitud de anulación venció sin ejecutarse (24 horas). Puede solicitarla otra vez." />}
+          {!d.anulada && d.solicitudAnulacion?.estado === "APLICADA" && <p className="nota">La sucursal ya anuló esta factura; en un momento se refleja aquí.</p>}
           {d.notas && <p className="nota">{d.notas}</p>}
           <Tabla filas={d.lineas ?? []} clave={(_, i) => String(i)} columnas={[
             { titulo: "Detalle", valor: (l) => l.descripcion },
@@ -341,7 +360,7 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
               <span className="flex" />
               {puede("admin.facturas") && <button className="boton" onClick={() => { if (interna) empezarEdicion(); else { setMsg(""); setModo("modificar"); } }}>Modificar</button>}
               {puede("venta.anular") && <button className="boton" onClick={() => { setMsg(""); setCantDev({}); setModo("devolver"); }}>Devolver parte</button>}
-              {puede("venta.anular") && <button className="boton peligro" onClick={() => { setMsg(""); setModo("anular"); }}>Anular</button>}
+              {puede("venta.anular") && d.solicitudAnulacion?.estado !== "PENDIENTE" && <button className="boton peligro" onClick={() => { setMsg(""); setModo("anular"); }}>Anular</button>}
             </div>
           )}
           {modo === "pagar" && (
@@ -388,7 +407,7 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
           </>}
           {modo === "devolver" && <>
             <p className="suave">Escriba cuántas unidades devuelve el cliente de cada línea. Se emite una nota de crédito solo por eso, la mercancía regresa al inventario y la devolución del dinero se registra en un turno abierto de la sucursal. La factura sigue vigente.
-              {!esLocal() && " Esto se hace en la administración de la sucursal."}</p>
+              {!esLocal() && " Desde aquí se envía la solicitud a la sucursal: su servidor la ejecuta en menos de un minuto (debe estar en línea y tener una caja abierta)."}</p>
             <table className="tabla" style={{ width: "100%" }}><thead><tr><th>Producto</th><th style={{ textAlign: "right" }}>Vendido</th><th style={{ textAlign: "right" }}>Ya devuelto</th><th style={{ textAlign: "right" }}>Devolver</th></tr></thead><tbody>
               {(d.lineas ?? []).map((l: any, i: number) => {
                 const x = d.lineasDevolucion?.[i];

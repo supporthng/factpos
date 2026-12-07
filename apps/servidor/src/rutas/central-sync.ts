@@ -197,8 +197,15 @@ export async function rutasCentralSync(app: FastifyInstance) {
     );
     // La licencia de la empresa viaja con cada sincronización (la sucursal la verifica sola)
     const licencia = await licenciaParaSucursal().catch(() => undefined);
+    // Solicitudes de anulación pendientes de esta sucursal (las que llevan más de 24 horas vencen)
+    await pool.query(
+      `UPDATE anulaciones_solicitadas SET estado = 'VENCIDA', resuelto_en = now(), mensaje = 'Venció: no se pudo ejecutar en 24 horas'
+        WHERE sucursal_id = $1 AND estado = 'PENDIENTE' AND solicitado_en < now() - interval '24 hours'`, [f.sucursalId]);
+    const anulaciones = (await pool.query(
+      `SELECT id, venta_id AS "ventaId", motivo, solicitado_por AS "usuarioId" FROM anulaciones_solicitadas
+        WHERE sucursal_id = $1 AND estado = 'PENDIENTE' ORDER BY solicitado_en LIMIT 20`, [f.sucursalId])).rows;
     return { desde: f.desde, version, versionKardex, completo, cambios, componentes, certificado: cert.rows[0]?.huella ?? null, licencia,
-      versionPrincipal: versionActual() };
+      versionPrincipal: versionActual(), anulaciones };
   });
 
   /** La sucursal avisa su versión y la de las apps del verificador que la consultan (se ve en Cajas y equipos › Versiones de los equipos). */
@@ -248,6 +255,27 @@ export async function rutasCentralSync(app: FastifyInstance) {
     let cuerpo: unknown = null;
     try { cuerpo = JSON.parse(r.body); } catch { cuerpo = r.body ? { error: r.body.slice(0, 300) } : null; }
     return rep.code(r.statusCode).send(cuerpo);
+  });
+
+  /**
+   * Solicitudes de anulación hechas desde la nube o el celular. Viajan dentro de la descarga normal (/cambios): el servidor de la
+   * sucursal las recoge en cada vuelta, anula con su función de siempre y avisa el resultado aquí. Solo se atiende lo de su sucursal.
+   */
+  app.post("/central/sync/anulaciones/:id/resultado", async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const b = z.object({ sucursalId: uuid, estado: z.enum(["APLICADA", "FALLIDA", "ESPERA"]), mensaje: z.string().max(300).optional() }).parse(req.body);
+    await verificarConexion(req, b.sucursalId);
+    const mensaje = b.mensaje?.slice(0, 300) ?? null;
+    if (b.estado === "ESPERA") {
+      await pool.query(`UPDATE anulaciones_solicitadas SET mensaje = $3 WHERE id = $1 AND sucursal_id = $2 AND estado = 'PENDIENTE'`, [id, b.sucursalId, mensaje]);
+    } else {
+      // Si la cancelaron justo mientras se ejecutaba, la anulación ya ocurrió: se deja constancia de que se aplicó
+      const estados = b.estado === "APLICADA" ? ["PENDIENTE", "CANCELADA"] : ["PENDIENTE"];
+      await pool.query(
+        `UPDATE anulaciones_solicitadas SET estado = $3, mensaje = $4, resuelto_en = now() WHERE id = $1 AND sucursal_id = $2 AND estado = ANY($5::text[])`,
+        [id, b.sucursalId, b.estado, mensaje, estados]);
+    }
+    return { ok: true };
   });
 
   /** Versiones de los equipos: servidores de las sucursales y apps del verificador, y cuáles están desactualizados. */
