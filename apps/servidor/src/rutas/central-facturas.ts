@@ -281,7 +281,7 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       return solicitarAnulacion(empresaDe(req), usuarioDe(req), v, b.motivo);
     }
     const usuarioId = usuarioDe(req);
-    return enTransaccion(async (c) => {
+    const res = await enTransaccion(async (c) => {
       // La devolución del dinero se registra en un turno abierto: el de la caja de la factura o, si no, el de otra caja de la sucursal
       const t = await c.query<{ caja_id: string }>(
         `SELECT caja_id FROM turnos WHERE sucursal_id = $1 AND estado = 'ABIERTO' ORDER BY (caja_id = $2) DESC, abierto_en LIMIT 1`,
@@ -291,6 +291,8 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       const r = await anularVenta(c, { cajaId: t.rows[0].caja_id, ventaId: id, usuarioId, supervisorId: usuarioId, motivo: b.motivo, corregir: false });
       return r;
     });
+    void import("../correo/envios.js").then((m) => m.procesarEnvios()).catch(() => {}); // aviso por correo de la anulación, al instante; si falla no afecta la anulación
+    return res;
   });
   /** Devolución parcial: una nota de crédito por las líneas y cantidades indicadas; la factura sigue vigente. */
   app.post("/central/facturas/:id/devolver", async (req) => {

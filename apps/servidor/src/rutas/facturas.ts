@@ -232,11 +232,13 @@ export async function rutasFacturas(app: FastifyInstance) {
       })
       .parse(req.body);
 
-    return enTransaccion(async (c) => {
+    const res = await enTransaccion(async (c) => {
       const aprob = verificarAutorizacion(b.autorizacion, b.corregir ? "venta.corregir" : "venta.anular", cajaId);
       const r = await anularVenta(c, { cajaId, ventaId, usuarioId: b.usuarioId, supervisorId: aprob.supervisorId, motivo: b.motivo, corregir: b.corregir });
       return { ...r, aprobadoPor: aprob.supervisor };
     });
+    void import("../correo/envios.js").then((m) => m.procesarEnvios()).catch(() => {}); // aviso por correo de la anulación, al instante; si falla no afecta la anulación
+    return res;
   });
 }
 

@@ -81,7 +81,7 @@ const proveedorDe = (c: Config | null) =>
 
 const fecha = (v: string | null) => (v ? new Date(v).toLocaleString("es-DO", { dateStyle: "medium", timeStyle: "short" }) : "—");
 const esCorreo = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s);
-const NOMBRE_TIPO: Record<Tipo, string> = { CIERRE_CAJA: "Cierre de caja", RESUMEN_DIARIO: "Resumen del día", INCIDENTES: "Incidente" };
+const NOMBRE_TIPO: Record<string, string> = { CIERRE_CAJA: "Cierre de caja", ANULACION: "Factura anulada", RESUMEN_DIARIO: "Resumen del día", INCIDENTES: "Incidente" };
 
 export function Correo() {
   const { datos, error, recargar } = useDatos<{ config: Config | null; envios: Envio[]; cron: boolean; avisos?: { tipo: "error" | "info"; texto: string }[] }>("/central/correo");
@@ -232,7 +232,7 @@ function Conexion({ config, onGuardado }: { config: Config | null; onGuardado: (
 
 // ---------------------------------------------------------------- envíos
 const TEXTOS: Record<Tipo, { titulo: string; descripcion: string; vista?: boolean }> = {
-  CIERRE_CAJA: { titulo: "Cierre de caja", descripcion: "Cada vez que un cajero cierra su turno: lo vendido, el cuadre por forma de pago, el faltante o sobrante, retiros y gastos.", vista: true },
+  CIERRE_CAJA: { titulo: "Cierre de caja", descripcion: "Cada vez que un cajero cierra su turno: lo vendido, el cuadre por forma de pago, el faltante o sobrante, retiros y gastos. También llega al instante un aviso cada vez que se anula una factura (a estos mismos destinatarios).", vista: true },
   RESUMEN_DIARIO: { titulo: "Resumen del día", descripcion: "Una vez al día, lo del día anterior: ventas por sucursal, formas de pago, cierres con diferencia, comprobantes rechazados e incidentes.", vista: true },
   INCIDENTES: { titulo: "Avisos al servicio técnico", descripcion: "Cuando un servidor de tienda se cae o una caja trabaja sin servidor, y cuando se resuelve." },
 };

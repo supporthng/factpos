@@ -116,6 +116,45 @@ ${t.notas ? `<p style="font-size:14px;margin:0 0 6px"><b>Nota del cajero:</b> ${
   return { asunto, html: base(m, `Cierre de caja: ${t.caja}`, sub, cuerpo, `Cerrado por ${esc(t.cerradoPor ?? t.cajero)}.`), texto };
 }
 
+// ------------------------------------------------------------------ ANULACIÓN DE FACTURA
+export interface DatosAnulacion {
+  sucursal: string; caja: string | null; comprobante: string | null; numero: number | string; cliente: string | null;
+  total: string; motivo: string | null; anuladaPor: string | null; autorizadoPor: string | null; anuladaEn: string | Date;
+  fechaFactura: string | Date | null; notaCredito: string | null; condicion: string | null;
+  lineas: { descripcion: string; cantidad: string; total: string }[];
+}
+
+/** Aviso inmediato de que se anuló una factura (va a los mismos destinatarios de los cierres de caja). */
+export function correoAnulacion(m: Marca, d: DatosAnulacion) {
+  const factura = d.comprobante || `Nº ${d.numero}`;
+  const quien = d.anuladaPor ?? "—";
+  const cuerpo = `
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 18px;border:1px solid ${COLOR.borde};border-left:5px solid ${COLOR.rojo};border-radius:8px">
+<tr><td style="padding:14px 16px">
+  <div style="font-size:22px;font-weight:700;color:${COLOR.rojo}">Factura anulada: ${esc(factura)}</div>
+  <div style="font-size:14px;color:${COLOR.suave};margin-top:4px">Por <b style="color:${COLOR.texto}">${esc(quien)}</b> el ${esc(fechaHora(d.anuladaEn))} · ${rd(d.total)}</div>
+</td></tr></table>
+${tabla(["", ""], [
+    ["Motivo", esc(d.motivo ?? "—")],
+    ["Sucursal", `${esc(d.sucursal)}${d.caja ? ` · ${esc(d.caja)}` : ""}`],
+    ["Cliente", esc(d.cliente ?? "Mostrador")],
+    ["Condición", d.condicion === "CREDITO" ? "Crédito" : "Contado"],
+    ["Factura emitida", esc(fechaHora(d.fechaFactura))],
+    ["Anulada por", esc(quien)],
+    ...(d.autorizadoPor && d.autorizadoPor !== d.anuladaPor ? [["Autorizada por", esc(d.autorizadoPor)]] : []),
+    ...(d.notaCredito ? [["Nota de crédito", esc(d.notaCredito)]] : []),
+  ])}
+${d.lineas.length ? seccion("Productos de la factura") + tabla(["Producto", "Cant.", "Total"], d.lineas.map((l) => [esc(l.descripcion), num(l.cantidad), rd(l.total)]), 1) : ""}`;
+  const asunto = `Factura anulada · ${factura} · ${rd(d.total)} · ${d.sucursal}`;
+  const sub = `${esc(d.sucursal)}${d.caja ? ` · ${esc(d.caja)}` : ""}`;
+  const texto = [
+    `Factura anulada: ${factura} (${rd(d.total)})`, `Sucursal: ${d.sucursal}${d.caja ? ` · ${d.caja}` : ""}`,
+    `Anulada por: ${quien} — ${fechaHora(d.anuladaEn)}`, d.autorizadoPor && d.autorizadoPor !== d.anuladaPor ? `Autorizada por: ${d.autorizadoPor}` : "",
+    `Motivo: ${d.motivo ?? "—"}`, `Cliente: ${d.cliente ?? "Mostrador"}`, d.notaCredito ? `Nota de crédito: ${d.notaCredito}` : "",
+  ].filter(Boolean).join("\n");
+  return { asunto, html: base(m, "Factura anulada", sub, cuerpo, "Aviso automático al anularse una factura."), texto };
+}
+
 // ------------------------------------------------------------------ RESUMEN DIARIO
 export interface DatosResumen {
   fecha: string;

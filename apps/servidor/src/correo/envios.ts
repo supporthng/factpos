@@ -2,11 +2,12 @@ import { uuidv7 } from "@factpos/compartido";
 import { pool } from "../db.js";
 import { reporteTurno } from "../rutas/cierre.js";
 import { correoListo, enviarCorreo } from "./transporte.js";
-import { correoCierre, correoIncidente, correoResumen, type DatosResumen, type Marca } from "./plantillas.js";
+import { correoAnulacion, correoCierre, correoIncidente, correoResumen, type DatosAnulacion, type DatosResumen, type Marca } from "./plantillas.js";
 
 /**
  * Envíos automáticos por correo (los procesa la central):
  *   CIERRE_CAJA     cada turno cerrado, apenas llega de la sucursal.
+ *   ANULACION       cada factura anulada, al instante, a los mismos destinatarios de los cierres de caja.
  *   RESUMEN_DIARIO  el día anterior de todas las sucursales, a la hora elegida (hora de RD).
  *   INCIDENTES      avisos al servicio técnico (además de Telegram / webhook).
  *
@@ -17,7 +18,7 @@ import { correoCierre, correoIncidente, correoResumen, type DatosResumen, type M
  * cada minuto en una central instalada en una PC) y justo después de que una
  * sucursal sube sus cierres.
  */
-export type TipoEnvio = "CIERRE_CAJA" | "RESUMEN_DIARIO" | "INCIDENTES";
+export type TipoEnvio = "CIERRE_CAJA" | "ANULACION" | "RESUMEN_DIARIO" | "INCIDENTES";
 
 interface Envio {
   empresa_id: string; tipo: TipoEnvio; activo: boolean; destinatarios: string[]; sucursales: string[] | null;
@@ -40,8 +41,30 @@ export async function marcaDe(empresaId: string): Promise<Marca> {
 export async function construir(empresaId: string, tipo: TipoEnvio, clave: string, sucursales: string[] | null = null) {
   const marca = await marcaDe(empresaId);
   if (tipo === "CIERRE_CAJA") return correoCierre(marca, await reporteTurno(pool, clave));
+  if (tipo === "ANULACION") return correoAnulacion(marca, await datosAnulacion(clave));
   if (tipo === "RESUMEN_DIARIO") return correoResumen(marca, await datosResumen(empresaId, clave, sucursales));
   throw new Error(`Tipo de envío desconocido: ${tipo}`);
+}
+
+/** Datos de una anulación: `notaCreditoId` es el id de la venta de la nota de crédito (la anulación), no el de la factura. */
+export async function datosAnulacion(notaCreditoId: string): Promise<DatosAnulacion> {
+  const r = await pool.query(
+    `SELECT s.nombre AS sucursal, ca.nombre AS caja, COALESCE(d.encf, o.numero_documento) AS comprobante, o.numero_interno AS numero,
+            cl.nombre AS cliente, o.total::text AS total, n.motivo, ua.nombre AS "anuladaPor", us.nombre AS "autorizadoPor",
+            n.creado_en AS "anuladaEn", o.creado_en AS "fechaFactura", COALESCE(dn.encf, n.numero_documento) AS "notaCredito", o.condicion,
+            COALESCE((SELECT jsonb_agg(jsonb_build_object('descripcion', i.descripcion, 'cantidad', i.cantidad::text, 'total', i.total::text) ORDER BY i.linea)
+                        FROM (SELECT * FROM venta_items WHERE venta_id = o.id ORDER BY linea LIMIT 12) i), '[]'::jsonb) AS lineas
+       FROM ventas n JOIN ventas o ON o.id = n.venta_origen_id
+       JOIN sucursales s ON s.id = n.sucursal_id
+       LEFT JOIN cajas ca ON ca.id = n.caja_id
+       LEFT JOIN usuarios ua ON ua.id = n.usuario_id
+       LEFT JOIN usuarios us ON us.id = n.autorizado_por
+       LEFT JOIN ecf_documentos d ON d.venta_id = o.id
+       LEFT JOIN ecf_documentos dn ON dn.venta_id = n.id
+       LEFT JOIN clientes cl ON cl.id = o.cliente_id
+      WHERE n.id = $1`, [notaCreditoId]);
+  if (!r.rows[0]) throw new Error("Anulación no encontrada");
+  return r.rows[0] as DatosAnulacion;
 }
 
 /** Datos del resumen de un día (fecha AAAA-MM-DD, hora de RD). */
@@ -146,6 +169,23 @@ async function vuelta(log: (m: string) => void) {
       for (const x of t.rows) if (await despachar(e, x.id, false, log)) enviados++;
     }
 
+    // Anulaciones de factura: salen apenas ocurren, a los mismos destinatarios que los cierres (sin esperar a que cierre el turno)
+    if (e.tipo === "CIERRE_CAJA") {
+      const envioAnulacion = { ...e, tipo: "ANULACION" as const };
+      const an = await pool.query<{ id: string }>(
+        `SELECT n.id FROM ventas n JOIN sucursales s ON s.id = n.sucursal_id
+          WHERE s.empresa_id = $1 AND n.tipo_documento IN ('E34','ANU') AND NOT n.parcial AND n.venta_origen_id IS NOT NULL
+            AND n.creado_en > GREATEST(COALESCE($2::timestamptz, now()), now() - interval '3 hours')
+            AND ($3::uuid[] IS NULL OR n.sucursal_id = ANY($3::uuid[]))
+            AND NOT EXISTS (SELECT 1 FROM sync_sucursales ss WHERE ss.sucursal_id = n.sucursal_id AND ss.correo_propio)
+            AND NOT EXISTS (SELECT 1 FROM auditoria a WHERE a.entidad = 'venta' AND a.entidad_id = n.venta_origen_id AND a.accion = 'venta.corregir')
+            AND NOT EXISTS (SELECT 1 FROM correos_enviados c WHERE c.empresa_id = $1 AND c.tipo = 'ANULACION' AND c.clave = n.id::text)
+          ORDER BY n.creado_en LIMIT 25`,
+        [e.empresa_id, e.activado_en, e.sucursales],
+      ).catch(() => null);
+      for (const x of an?.rows ?? []) if (await despachar(envioAnulacion, x.id, false, log)) enviados++;
+    }
+
     if (e.tipo === "RESUMEN_DIARIO") {
       const r = await pool.query<{ fecha: string; toca: boolean }>(
         `SELECT to_char((now() AT TIME ZONE 'America/Santo_Domingo')::date - 1, 'YYYY-MM-DD') AS fecha,
@@ -165,6 +205,17 @@ async function vuelta(log: (m: string) => void) {
       [e.empresa_id, e.tipo, MAX_INTENTOS],
     );
     for (const x of pend.rows) if (await despachar(e, x.clave, true, log)) enviados++;
+    if (e.tipo === "CIERRE_CAJA") {
+      const pendAn = await pool.query<{ clave: string }>(
+        `SELECT clave FROM correos_enviados
+          WHERE empresa_id = $1 AND tipo = 'ANULACION' AND intentos < $2
+            AND ((estado = 'ERROR' AND proximo_intento <= now()) OR (estado = 'ENVIANDO' AND creado_en < now() - interval '10 minutes'))
+            AND creado_en > now() - interval '3 days'
+          ORDER BY creado_en LIMIT 10`,
+        [e.empresa_id, MAX_INTENTOS],
+      );
+      for (const x of pendAn.rows) if (await despachar({ ...e, tipo: "ANULACION" }, x.clave, true, log)) enviados++;
+    }
   }
   return { enviados };
 }
