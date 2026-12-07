@@ -128,6 +128,8 @@ export const PERMISOS: { id: string; grupo: "Caja" | "Administración"; nombre: 
 export function permisoDeRuta(metodo: string, ruta: string): string | null {
   const escribe = metodo !== "GET" && metodo !== "HEAD";
   if (ruta.startsWith("/central/sesion")) return null; // cada usuario maneja su propia contraseña y verificación
+  // Cambiar de empresa del grupo (selector de la barra superior): cualquier usuario con sesión; la ruta solo entrega la sesión de SU mismo usuario en la otra empresa, con el rol que tenga allá
+  if (ruta === "/central/empresas/cambiar") return null;
   // Entregan secretos (clave de los respaldos en la nube, archivo de licencia): solo el administrador principal, también para leer
   if (/^\/central\/(restaurar-respaldo|licencia\/archivo)(\/|$)/.test(ruta)) return "*";
   if (/^\/central\/portal\/videos(\/|$)/.test(ruta)) return "*"; // generar voz con IA gasta crédito del proveedor: solo el administrador principal
