@@ -35,6 +35,8 @@ import { api, CONFIG, enPortal, esLocal, fijarModoServidor, fijarSesion, fijarSu
 const Portal = lazy(() => import("./paginas/Portal").then((m) => ({ default: m.Portal })));
 import { Actualizaciones } from "./paginas/Actualizaciones";
 import { Licencia, AvisoLicencia } from "./paginas/Licencia";
+import { useEnlaceCaja } from "./enlaceCaja";
+import { ContadorPlanLite } from "./paginas/PlanLite";
 import { CatalogoCtx, type CatalogoAdmin } from "./ui";
 import { Resumen } from "./paginas/Resumen";
 const RecibosIngreso = lazy(() => import("./paginas/RecibosIngreso").then((m) => ({ default: m.RecibosIngreso })));
@@ -292,6 +294,7 @@ function AppInterna() {
   const [error, setError] = useState("");
   const [logo, setLogo] = useState<string | null>(null);
   const [tipoNegocio, setTipoNegocio] = useState("");
+  const enlaceCaja = useEnlaceCaja(); // solo en la instalación todo en uno: la caja la sirve este mismo servidor
   const [modulos, setModulos] = useState<string[] | null>(null); // módulos que la empresa enciende además de los de su tipo (null = todavía no se sabe)
   const [cambiarClave, setCambiarClave] = useState(false);
   /** Entró con la contraseña inicial: tiene que crear la suya antes de usar nada. */
@@ -490,6 +493,7 @@ function AppInterna() {
                   <h1>{saludo()}, {sesion.nombre.split(" ")[0]}</h1>
                   <p className="suave">{enPortal ? "Esto es lo que pasa hoy en el portal." : "¿Qué desea hacer hoy? Elija una función."}</p>
                 </div>
+                {!enPortal && <ContadorPlanLite />}
                 <div className="buscador-inicio">
                   <span className="buscador-lupa" aria-hidden="true"><Icono n="buscar" tamano={18} /></span>
                   <input type="search" value={buscaOpcion} onChange={(e) => setBuscaOpcion(e.target.value)} placeholder="Buscar una opción: productos, facturas, NCF, precios…" aria-label="Buscar una opción"
@@ -511,6 +515,12 @@ function AppInterna() {
                 ) : (<>
                 <h2 className="titulo-seccion">Módulos</h2>
                 <div className="cuadricula cuadricula-grupos">
+                  {enlaceCaja && esLocal() && (puede("*") || puede("venta.crear") || puede("admin.vender")) && (
+                    <button className="mosaico mosaico-grupo" style={{ "--c": "#0f766e" } as React.CSSProperties} onClick={() => { location.href = enlaceCaja; }}>
+                      <span className="mosaico-icono"><Icono n="caja" tamano={28} /></span>
+                      <span className="mosaico-texto"><b>Caja</b><small>Abrir la caja para vender y cobrar</small></span>
+                    </button>
+                  )}
                   {grupos.map((g) => {
                     const dg = datosGrupo(g), items = enGrupo(g);
                     return (

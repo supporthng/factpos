@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { Decimal } from "decimal.js";
 import { uuidv7 } from "@factpos/compartido";
 import { ErrorNegocio } from "../db.js";
+import { verificarCupoEcf } from "../licencia/emprendedores.js";
 import { construirEcf, construirRfce, LIMITE_RFCE, type DatosEcf } from "./xml.js";
 import { firmarXml, codigoSeguridad, certificado } from "./firma.js";
 import { urlQr } from "./qr.js";
@@ -67,6 +68,8 @@ export async function emitirEcfVenta(
   if (certificado().prueba && v.ambiente !== "SIMULADO") {
     throw new ErrorNegocio("Esta sucursal no tiene el certificado digital activado: actívelo en Administración › Facturación electrónica › Certificado digital", 503);
   }
+  // Plan Emprendedores: tope de comprobantes e-CF por mes. La contingencia (e-NCF ya impreso por la caja) nunca se bloquea.
+  if (!reservado) await verificarCupoEcf(c, v.tipo_documento);
   const { rangoId, encf, venceSecuencia } = reservado
     ? { ...reservado, venceSecuencia: (await c.query("SELECT vence_en FROM ecf_rangos WHERE id = $1", [reservado.rangoId])).rows[0].vence_en }
     : await asignarEncf(c, v.sucursal_id, v.tipo_documento);

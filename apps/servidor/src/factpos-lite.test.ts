@@ -1,0 +1,58 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { LIMITES_EMPRENDEDORES } from "./licencia/emprendedores.js";
+
+const leer = (r: string) => readFileSync(join(__dirname, r), "utf8").replace(/\r\n/g, "\n");
+const plan = leer("licencia/emprendedores.ts");
+const emitir = leer("fiscal/emitir.ts");
+const sesion = leer("rutas/sesion.ts");
+const App = leer("../../admin/src/App.tsx");
+const Venta = leer("../../terminal/src/Venta.tsx");
+
+describe("FactPOS Lite · plan Emprendedores", () => {
+  it("los límites son los acordados: 150 e-CF al mes, aviso al 80 % y 3 usuarios", () => {
+    expect(LIMITES_EMPRENDEDORES).toEqual({ ecfMes: 150, usuarios: 3, avisoEcf: 120 });
+  });
+  it("se reconoce por el nombre del plan y no cambia nada con otros planes ni sin licencia", () => {
+    expect(plan).toContain('=== "emprendedores"');
+    expect(plan).toContain("if (tipoEcf === \"E34\" || !(await esPlanEmprendedores())) return;");
+    expect(plan).toContain("if (!(await esPlanEmprendedores())) return;");
+  });
+  it("cuentan todos los tipos de comprobante (también las notas de crédito) salvo los rechazados, por mes de Santo Domingo", () => {
+    expect(plan).toContain("estado <> 'RECHAZADO'");
+    expect(plan).toContain("date_trunc('month', now() AT TIME ZONE 'America/Santo_Domingo')");
+    expect(plan).not.toMatch(/tipo_ecf\s*(=|IN)/);
+  });
+  it("las notas de crédito nunca se bloquean (anular una factura emitida es obligación fiscal) ni la contingencia", () => {
+    expect(plan).toContain('tipoEcf === "E34"');
+    expect(emitir).toContain("if (!reservado) await verificarCupoEcf(c, v.tipo_documento);");
+    // la verificación va antes de reservar el número e-NCF
+    expect(emitir.indexOf("verificarCupoEcf(c, v.tipo_documento)")).toBeLessThan(emitir.indexOf("await asignarEncf(c, v.sucursal_id"));
+  });
+  it("el límite de usuarios y el administrador único se revisan al crear, reactivar o cambiar de rol", () => {
+    expect(plan).toContain("Su plan Emprendedores tiene un solo administrador.");
+    expect(sesion).toContain("await verificarCupoUsuario(pool, s.e, { rolId: b.rolId });");
+    expect(sesion).toContain("if (b.activo === true || b.rolId) await verificarCupoUsuario(pool, s.e, { rolId: b.rolId, excluirUsuarioId: id });");
+  });
+  it("el mensaje de tope aclara que se puede seguir facturando sin comprobante", () => {
+    expect(plan).toContain("Puede seguir facturando sin comprobante");
+  });
+});
+
+describe("Acceso entre la caja y la administración (todo en uno)", () => {
+  it("la administración muestra el recuadro Caja solo si este servidor también sirve la caja y es el servidor local", () => {
+    expect(App).toContain("useEnlaceCaja()");
+    expect(App).toContain("enlaceCaja && esLocal() && (puede(\"*\") || puede(\"venta.crear\") || puede(\"admin.vender\"))");
+    expect(leer("../../admin/src/enlaceCaja.ts")).toContain('new URL("../terminal/", location.href)');
+  });
+  it("la caja muestra un icono a la administración solo si existe y deja en pausa la venta en curso", () => {
+    expect(Venta).toContain("{enlaceAdmin && <button");
+    expect(Venta).toContain("if (lineas.length) pausar(); location.href = enlaceAdmin;");
+    expect(leer("../../terminal/src/enlaceAdmin.ts")).toContain('new URL("../admin/", location.href)');
+  });
+  it("el contador del plan aparece en el inicio de la administración", () => {
+    expect(App).toContain("<ContadorPlanLite />");
+    expect(leer("rutas/central-emprendedores.ts")).toContain('app.get("/central/emprendedores/uso"');
+  });
+});
