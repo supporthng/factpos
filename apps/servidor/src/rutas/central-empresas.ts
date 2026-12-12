@@ -6,6 +6,7 @@ import { pool, enTransaccion, ErrorNegocio } from "../db.js";
 import { crearToken, puedeAdministrar, verificarClave } from "../sesion.js";
 import type { PoolClient } from "pg";
 import { sesionAdmin } from "./sesion.js";
+import { esPlanEmprendedores } from "../licencia/emprendedores.js";
 
 /**
  * Empresas enlazadas: cada RNC es una empresa aparte (catálogo, usuarios, NCF y reportes propios).
@@ -181,6 +182,11 @@ export async function rutasCentralEmpresas(app: FastifyInstance) {
         detalle: "Una copia diaria fuera de la caja: carpeta externa (USB, OneDrive, Google Drive) o la nube de FactPOS.",
         estado: resp?.nube_activa ? "Copia cifrada en la nube" : resp?.carpeta_extra ? `Copia extra en ${resp.carpeta_extra}` : "Solo en este equipo" },
     );
+    // Plan Emprendedores (FactPOS Lite): una sola caja y menú reducido; no se muestran pasos que llevan a pantallas que ese plan no tiene
+    if (await esPlanEmprendedores()) {
+      const fuera = new Set(["cajas", "salon", "marca", "correo"]);
+      for (let i = pasos.length - 1; i >= 0; i--) if (fuera.has(pasos[i].id)) pasos.splice(i, 1);
+    }
     const necesarios = pasos.filter((x) => !x.opcional);
     return { pasos, hechos: necesarios.filter((x) => x.listo).length, necesarios: necesarios.length };
   });
