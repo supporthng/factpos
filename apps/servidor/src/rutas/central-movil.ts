@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { pool } from "../db.js";
+import { pool, ErrorNegocio } from "../db.js";
+import { esPlanEmprendedores, SECCIONES_MOVIL_LITE } from "../licencia/emprendedores.js";
 import { sucursalesDe } from "../sesion.js";
 
 /**
@@ -23,6 +24,13 @@ export async function rutasCentralMovil(app: FastifyInstance) {
          FROM config_movil m LEFT JOIN usuarios u ON u.id = m.usuario_id WHERE m.empresa_id = $1`, [empresaDe(req)])).rows[0];
     const c = f ?? { habilitada: true, secciones: POR_DEFECTO, todos_usuarios: true, usuarios: [], con_sucursales: true, actualizado_en: null, quien: null };
     const yo = z.string().uuid().safeParse(req.headers["x-usuario-id"]).data;
+    // Plan Emprendedores (FactPOS Lite): el celular es solo para consultar ventas, para todos los usuarios y sin cambiar de versión
+    if (await esPlanEmprendedores()) {
+      return {
+        habilitada: true, secciones: [...SECCIONES_MOVIL_LITE], todosUsuarios: true, usuarios: [], conSucursales: c.con_sucursales,
+        aplica: true, soloConsulta: true, cambiadaEn: c.actualizado_en, cambiadaPor: c.quien,
+      };
+    }
     return {
       habilitada: c.habilitada, secciones: c.secciones.filter((s) => (OPCIONES_MOVIL as readonly string[]).includes(s)),
       todosUsuarios: c.todos_usuarios, usuarios: c.usuarios,
@@ -41,6 +49,9 @@ export async function rutasCentralMovil(app: FastifyInstance) {
       usuarios: z.array(z.string().uuid()).max(500),
       conSucursales: z.boolean().default(true),
     }).parse(req.body);
+    if ((await esPlanEmprendedores()) && b.secciones.some((x) => !(SECCIONES_MOVIL_LITE as readonly string[]).includes(x))) {
+      throw new ErrorNegocio("Con el plan Emprendedores el celular es solo para consultar las ventas. Para más funciones, pase a un plan mayor.");
+    }
     await pool.query(
       `INSERT INTO config_movil (empresa_id, habilitada, secciones, todos_usuarios, usuarios, usuario_id, con_sucursales)
        VALUES ($1,$2,$3,$4,$5::uuid[],$6,$7)
