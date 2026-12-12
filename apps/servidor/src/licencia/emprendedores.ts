@@ -5,11 +5,14 @@ import { estadoLicencia } from "./cliente.js";
  * Plan «Emprendedores» (FactPOS Lite): un negocio pequeño en un solo equipo (caja, servidor y administración juntos).
  * Se reconoce por el nombre del plan de la licencia (el portal ya lo trae); sin licencia o con otro plan no cambia nada.
  *
- *   · 150 comprobantes e-CF por mes (todos los tipos: facturas, notas de crédito, anulados). Las facturas sin comprobante no cuentan.
+ *   · 250 comprobantes e-CF por mes (todos los tipos: facturas, notas de crédito, anulados). Las facturas sin comprobante no cuentan.
  *   · Un administrador y 2 usuarios más (3 en total).
  *   · Una sola sucursal y una sola caja: eso ya lo limita la licencia (sucursales y cajas del plan).
  */
-export const LIMITES_EMPRENDEDORES = { ecfMes: 150, usuarios: 3, avisoEcf: 120 } as const;
+export const LIMITES_EMPRENDEDORES = { ecfMes: 250, usuarios: 3, avisoEcf: 200 } as const;
+
+/** En el celular, con este plan, solo se ve el resumen de ventas (por hora, formas de pago y más vendidos) y los reportes de ventas. */
+export const SECCIONES_MOVIL_LITE = ["resumen", "reportes"] as const;
 
 const plano = (t?: string | null) => (t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 

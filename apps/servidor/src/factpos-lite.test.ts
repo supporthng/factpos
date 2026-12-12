@@ -11,8 +11,8 @@ const App = leer("../../admin/src/App.tsx");
 const Venta = leer("../../terminal/src/Venta.tsx");
 
 describe("FactPOS Lite · plan Emprendedores", () => {
-  it("los límites son los acordados: 150 e-CF al mes, aviso al 80 % y 3 usuarios", () => {
-    expect(LIMITES_EMPRENDEDORES).toEqual({ ecfMes: 150, usuarios: 3, avisoEcf: 120 });
+  it("los límites son los acordados: 250 e-CF al mes, aviso al 80 % y 3 usuarios", () => {
+    expect(LIMITES_EMPRENDEDORES).toEqual({ ecfMes: 250, usuarios: 3, avisoEcf: 200 });
   });
   it("se reconoce por el nombre del plan y no cambia nada con otros planes ni sin licencia", () => {
     expect(plan).toContain('=== "emprendedores"');
@@ -54,5 +54,14 @@ describe("Acceso entre la caja y la administración (todo en uno)", () => {
   it("el contador del plan aparece en el inicio de la administración", () => {
     expect(App).toContain("<ContadorPlanLite />");
     expect(leer("rutas/central-emprendedores.ts")).toContain('app.get("/central/emprendedores/uso"');
+  });
+  it("con el plan Emprendedores el celular es solo de consulta: el servidor lo fija y la pantalla no deja cambiar de versión", () => {
+    const movil = leer("rutas/central-movil.ts");
+    expect(plan).toContain('SECCIONES_MOVIL_LITE = ["resumen", "reportes"]');
+    expect(movil).toContain("if (await esPlanEmprendedores()) {");
+    expect(movil).toContain("soloConsulta: true");
+    expect(movil).toContain("SECCIONES_MOVIL_LITE as readonly string[]).includes(x)");
+    expect(App).toContain("!(admin && completa && !cfg?.soloConsulta)");
+    expect(App).toContain("activa && !cfg?.soloConsulta");
   });
 });

@@ -166,7 +166,7 @@ const SECCIONES = [
 ] as const;
 /** Versión celular (pantalla angosta): solo lo que el dueño necesita en el día a día. */
 const SECCIONES_MOVIL_BASE = ["vender", "consultaexistencias", "resumen", "productos", "compras", "inventario", "ajustes", "conteos", "traspasos", "kardex", "precios", "ofertas", "clientela", "cotizaciones", "facturas", "pedidos", "cxc", "cierres", "caja", "estadisticas", "reportes"];
-interface CfgMovil { habilitada: boolean; secciones: string[]; aplica: boolean }
+interface CfgMovil { habilitada: boolean; secciones: string[]; aplica: boolean; soloConsulta?: boolean }
 const lee = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const guarda = (k: string, v: string | null) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
 function useVersionMovil(cfg: CfgMovil | null) {
@@ -182,7 +182,7 @@ function useVersionMovil(cfg: CfgMovil | null) {
   const activa = cfg ? cfg.habilitada : true; // sin configurar: la versión celular viene activa
   const permitido = !cfg || cfg.aplica || admin; // los administradores siempre entran
   return { admin, angosta, activa, bloqueado: angosta && activa && !permitido, secciones: new Set(cfg?.secciones ?? SECCIONES_MOVIL_BASE),
-    movil: angosta && activa && !(admin && completa), puedeAlternar: angosta && admin && activa, alternar: () => { guarda("factpos.versionCompleta", completa ? null : "1"); setCompleta(!completa); } };
+    movil: angosta && activa && !(admin && completa && !cfg?.soloConsulta), puedeAlternar: angosta && admin && activa && !cfg?.soloConsulta, alternar: () => { guarda("factpos.versionCompleta", completa ? null : "1"); setCompleta(!completa); } };
 }
 /** Vendedor: solo vende, cotiza y consulta existencias; entra directo a la terminal de ventas */
 const soloVende = () => puede("admin.vender") && !puede("*") && ["admin.facturas", "admin.compras", "admin.productos", "admin.reportes", "admin.inventario", "admin.config", "admin.cierres"].every((x) => !puede(x));

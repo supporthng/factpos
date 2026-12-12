@@ -42,10 +42,10 @@ describe("FactPOS Lite no afecta a los otros planes", () => {
 });
 
 describe("FactPOS Lite con el plan Emprendedores", () => {
-  it("deja emitir hasta el comprobante 150 y bloquea el siguiente", async () => {
+  it("deja emitir hasta el comprobante 250 y bloquea el siguiente", async () => {
     licencia.plan = "Emprendedores";
-    await expect(verificarCupoEcf(conteo(149).c, "E32")).resolves.toBeUndefined();
-    await expect(verificarCupoEcf(conteo(150).c, "E32")).rejects.toThrow(/150 comprobantes/);
+    await expect(verificarCupoEcf(conteo(249).c, "E32")).resolves.toBeUndefined();
+    await expect(verificarCupoEcf(conteo(250).c, "E32")).rejects.toThrow(/250 comprobantes/);
   });
   it("las notas de crédito (E34) nunca se bloquean, aunque ya se llegó al tope", async () => {
     licencia.plan = "Emprendedores";
