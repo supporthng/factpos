@@ -64,4 +64,9 @@ describe("Acceso entre la caja y la administración (todo en uno)", () => {
     expect(App).toContain("!(admin && completa && !cfg?.soloConsulta)");
     expect(App).toContain("activa && !cfg?.soloConsulta");
   });
+  it("el menú reducido solo se aplica con el plan Emprendedores (el servidor avisa con soloConsulta)", () => {
+    expect(App).toContain("const SECCIONES_LITE = new Set([");
+    expect(App).toContain("(!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id)) &&");
+    for (const id of ["vender", "compras", "inventario", "ajustes", "cxc", "cierres", "cotizaciones"]) expect(App).toMatch(new RegExp(`SECCIONES_LITE = new Set\\([^)]*"${id}"`));
+  });
 });

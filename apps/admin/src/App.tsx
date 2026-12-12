@@ -164,6 +164,8 @@ const SECCIONES = [
   { id: "actualizaciones", titulo: "Actualizaciones", grupo: "Sistema", C: Actualizaciones, i: "actualizaciones", p: ["admin.config"] },
   { id: "incidentes", titulo: "Incidentes y soporte", grupo: "Sistema", C: Incidentes, i: "incidentes", p: ["admin.config"] },
 ] as const;
+/** Plan Emprendedores (FactPOS Lite): menú reducido, solo vender, inventario, compras, por cobrar y lo básico del negocio. */
+const SECCIONES_LITE = new Set(["resumen", "puesta", "vender", "consultaexistencias", "porcobrar", "facturas", "cotizaciones", "clientela", "productos", "inventario", "compras", "ajustes", "cxc", "cierres", "caja", "fiscal", "ncf", "reportes", "empresa", "usuarios", "formatos", "respaldos", "licencia", "seguridad", "actualizaciones"]);
 /** Versión celular (pantalla angosta): solo lo que el dueño necesita en el día a día. */
 const SECCIONES_MOVIL_BASE = ["vender", "consultaexistencias", "resumen", "productos", "compras", "inventario", "ajustes", "conteos", "traspasos", "kardex", "precios", "ofertas", "clientela", "cotizaciones", "facturas", "pedidos", "cxc", "cierres", "caja", "estadisticas", "reportes"];
 interface CfgMovil { habilitada: boolean; secciones: string[]; aplica: boolean; soloConsulta?: boolean }
@@ -362,7 +364,7 @@ function AppInterna() {
     );
   }
 
-  const visibles = ((enPortal ? SECCIONES_PORTAL : SECCIONES) as readonly Item[]).filter((s) => s.p.some(puede) && seccionDisponible(s.id, tipoNegocio) && (s.id !== "lavado" || !!modulos?.includes("LAVADO")) && (s.id !== "gomera" || !!modulos?.includes("GOMERA")) && (s.id !== "boutique" || !!modulos?.includes("BOUTIQUE")) && (s.id !== "salon" || !!modulos?.includes("SALON")) && (enPortal || !vm.movil || vm.admin || vm.secciones.has(s.id)))
+  const visibles = ((enPortal ? SECCIONES_PORTAL : SECCIONES) as readonly Item[]).filter((s) => s.p.some(puede) && (!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id)) && seccionDisponible(s.id, tipoNegocio) && (s.id !== "lavado" || !!modulos?.includes("LAVADO")) && (s.id !== "gomera" || !!modulos?.includes("GOMERA")) && (s.id !== "boutique" || !!modulos?.includes("BOUTIQUE")) && (s.id !== "salon" || !!modulos?.includes("SALON")) && (enPortal || !vm.movil || vm.admin || vm.secciones.has(s.id)))
     .map((s): Item => (s.id === "lavado" && modulos?.includes("GOMERA") ? { ...s, titulo: "Servicios de taller" } : s));
   const grupos = [...new Set(visibles.map((s) => s.grupo))];
   const enGrupo = (g: string) => visibles.filter((s) => s.grupo === g);
