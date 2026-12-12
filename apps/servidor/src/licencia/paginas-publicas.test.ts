@@ -33,6 +33,12 @@ describe("landing", () => {
   it("tiene las secciones y enlaces principales", () => {
     for (const x of ['id="funciones"', 'id="pantallas"', 'id="descargar"', 'id="planes"', 'id="contacto"', 'href="/demo"', 'href="/entrar#inicio"', "/licencias/descargar-instalador", "/licencias/planes-web", "/licencias/prospecto"]) expect(html()).toContain(x);
   });
+  it("anuncia FactPOS Lite con el enganche de 25 pesos al día, con el ITBIS incluido y sin mostrar el precio anual", () => {
+    expect(html()).toContain('id="emprendedores"');
+    expect(html()).toContain("Facturación electrónica desde 25 pesos al día");
+    expect(html()).toContain("ITBIS incluido");
+    expect(html()).not.toContain("9,000");
+  });
   it("anuncia la demo de 15 días", () => {
     expect(html()).toContain("15 días");
   });
