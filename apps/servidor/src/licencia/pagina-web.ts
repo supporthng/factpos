@@ -146,7 +146,7 @@ ${cabecera("inicio")}
 </div></section>
 
 <section id="emprendedores"><div class="cont">
-  <div class="tit"><small>FactPOS Lite · Emprendedores</small><h2>Facturación electrónica desde 25 pesos al día</h2><p>Caja, facturación e inventario en una sola pantalla, para todo tipo de negocio y para emprendedores. ITBIS incluido. Plan anual con contratación mínima de 1 año.</p></div>
+  <div class="tit"><small>FactPOS Lite · Emprendedores</small><h2>Facturación electrónica desde 25 pesos al día</h2><p>Caja, facturación e inventario en una sola pantalla, para todo tipo de negocio y para emprendedores. Plan anual con contratación mínima de 1 año.</p></div>
   <div class="planes"><div class="plan dest">
     <h3>Todo en una computadora</h3>
     <p class="d">Facturación con e-CF y NCF, compras e inventario con ajustes, cuentas por cobrar, cotizaciones, cierre de caja impreso y tus ventas en el celular. Funciona sin internet y respalda tu información todos los días.</p>
