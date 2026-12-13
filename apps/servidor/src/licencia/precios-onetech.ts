@@ -70,15 +70,17 @@ export async function sincronizarPrecios(): Promise<{ planes: number; sincroniza
   const base = datos.productos.factpos.ediciones.find((e) => e.id === "base") ?? datos.productos.factpos.ediciones[0];
   let planes = 0;
   for (const [i, n] of (base.niveles ?? []).entries()) {
-    if (n.precios.mensual == null) continue;
+    // Los niveles que solo se venden por año (FactPOS Lite · Emprendedores) quedan como plan ANUAL con su precio anual
+    const periodo = n.precios.mensual != null ? "MENSUAL" : n.precios.anual != null ? "ANUAL" : null;
+    if (!periodo) continue;
     const codigo = `nivel-${n.id}`;
     if (!/^[a-z0-9-]{2,30}$/.test(codigo)) continue;
     await pool.query(
       `INSERT INTO portal_planes (id, codigo, nombre, descripcion, precio_sucursal, periodo, sucursales_incluidas, activo, orden, cajas_por_sucursal)
-       VALUES ($1,$2,$3,$4,$5,'MENSUAL',1,TRUE,$6,$7)
+       VALUES ($1,$2,$3,$4,$5,$8,1,TRUE,$6,$7)
        ON CONFLICT (codigo) DO UPDATE SET nombre = EXCLUDED.nombre, descripcion = EXCLUDED.descripcion, precio_sucursal = EXCLUDED.precio_sucursal,
-         periodo = 'MENSUAL', cajas_por_sucursal = EXCLUDED.cajas_por_sucursal`,
-      [uuidv7(), codigo, `Onetech ${n.nombre}`, n.incluye, n.precios.mensual, 100 + i, cajasDeNivel(n.incluye)]);
+         periodo = EXCLUDED.periodo, cajas_por_sucursal = EXCLUDED.cajas_por_sucursal`,
+      [uuidv7(), codigo, `Onetech ${n.nombre}`, n.incluye, periodo === "MENSUAL" ? n.precios.mensual : n.precios.anual, 100 + i, cajasDeNivel(n.incluye), periodo]);
     planes++;
   }
   const r = await pool.query<{ t: string }>(
