@@ -31,7 +31,7 @@ describe.each([["landing", PAGINA_WEB], ["demo", PAGINA_DEMO]])("página %s", (_
 
 describe("landing", () => {
   it("tiene las secciones y enlaces principales", () => {
-    for (const x of ['id="funciones"', 'id="pantallas"', 'id="descargar"', 'id="planes"', 'id="contacto"', 'href="/demo"', 'href="/entrar#inicio"', "/licencias/descargar-instalador", "/licencias/planes-web", "/licencias/prospecto"]) expect(html()).toContain(x);
+    for (const x of ['id="funciones"', 'id="pantallas"', 'id="descargar"', 'id="planes"', 'id="contacto"', 'href="/demo"', 'href="/entrar#inicio"', "onetechrd.com/factpos?registro=1", "/licencias/planes-web", "/licencias/prospecto"]) expect(html()).toContain(x);
   });
   it("anuncia FactPOS Lite con el enganche de 25 pesos al día, sin mencionar el ITBIS y sin mostrar el precio anual", () => {
     expect(html()).toContain('id="emprendedores"');
