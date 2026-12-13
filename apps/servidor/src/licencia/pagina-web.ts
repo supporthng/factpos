@@ -145,6 +145,15 @@ ${cabecera("inicio")}
   </div>
 </div></section>
 
+<section id="emprendedores"><div class="cont">
+  <div class="tit"><small>FactPOS Lite · Emprendedores</small><h2>Facturación electrónica desde 25 pesos al día</h2><p>Caja, facturación e inventario en una sola pantalla, para todo tipo de negocio y para emprendedores. Plan anual con contratación mínima de 1 año.</p></div>
+  <div class="planes"><div class="plan dest">
+    <h3>Todo en una computadora</h3>
+    <p class="d">Facturación con e-CF y NCF, compras e inventario con ajustes, cuentas por cobrar, cotizaciones, cierre de caja impreso y tus ventas en el celular. Funciona sin internet y respalda tu información todos los días.</p>
+    <a class="btn p" href="#contacto">Quiero FactPOS Lite</a>
+  </div></div>
+</div></section>
+
 <section id="planes"><div class="cont">
   <div class="tit"><small>Planes y precios</small><h2>Elige el plan de tu negocio</h2><p>Niveles Básico, Pro y Empresarial para cada edición, en pesos y por sucursal. Se compran en línea en Onetech, la empresa detrás de FactPOS.</p></div>
   <div class="planes"><div class="plan dest">

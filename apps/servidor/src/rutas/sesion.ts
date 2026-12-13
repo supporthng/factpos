@@ -9,6 +9,7 @@ import { esCodigoRecuperacion, huellaRecuperacion, nuevoSecreto, nuevosCodigosRe
 import { ipCliente } from "../seguridad-web.js";
 import { contextoCaja, sucursalPropia } from "../contexto.js";
 import { prepararAdminPortal } from "../licencia/admin-portal.js";
+import { verificarCupoUsuario } from "../licencia/emprendedores.js";
 import {
   PERMISOS, claveSegura, crearToken, hashClave, leerToken, puedeAdministrar, tienePermiso, verificarClave, type SesionAdmin,
 } from "../sesion.js";
@@ -282,6 +283,7 @@ export async function rutasSesionCentral(app: FastifyInstance) {
     const s = sesionAdmin(req);
     const b = esquemaUsuario.parse(req.body);
     await rolDeEmpresa(s.e, b.rolId);
+    await verificarCupoUsuario(pool, s.e, { rolId: b.rolId }); // plan Emprendedores: un administrador y 2 usuarios más
     if (b.clave) { const m = claveSegura(b.clave); if (m) throw new ErrorNegocio(m); }
     const id = uuidv7();
     try {
@@ -315,6 +317,7 @@ export async function rutasSesionCentral(app: FastifyInstance) {
     if (!u) throw new ErrorNegocio("Usuario no encontrado", 404);
     if (id === s.u && (b.activo === false || b.rolId)) throw new ErrorNegocio("No puede desactivarse ni cambiarse el rol a usted mismo");
     if (b.rolId) await rolDeEmpresa(s.e, b.rolId);
+    if (b.activo === true || b.rolId) await verificarCupoUsuario(pool, s.e, { rolId: b.rolId, excluirUsuarioId: id });
     if (b.clave !== undefined) { const m = claveSegura(b.clave); if (m) throw new ErrorNegocio(m); }
     await pool.query(
       `UPDATE usuarios SET nombre = COALESCE($2, nombre), rol_id = COALESCE($3, rol_id), activo = COALESCE($4, activo),

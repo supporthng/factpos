@@ -14,6 +14,7 @@ import { Cobro, type ResultadoVenta } from "./Cobro";
 import { PanelDelivery } from "./Delivery";
 import { Ticket, type VentaRegistrada } from "./Ticket";
 import { SimboloFactPOS } from "./Logo";
+import { useEnlaceAdmin } from "./enlaceAdmin";
 import { VistaCatalogo } from "./Catalogo";
 import { guardarRespaldoPausadas, leerRespaldoPausadas } from "./pausadas-respaldo";
 import { Barra } from "./Comandas";
@@ -545,6 +546,9 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
     window.dispatchEvent(new Event("factpos:salir-sistema"));
   };
   const bloquear = () => { if (lineas.length) pausar(); onSalir(); };
+  // Instalación todo en uno: un botón pequeño lleva a la administración (la venta en curso queda en pausa, no se pierde)
+  const enlaceAdmin = useEnlaceAdmin();
+  const irAdministracion = () => { if (!enlaceAdmin) return; if (lineas.length) pausar(); location.href = enlaceAdmin; };
   // Si se autoriza cerrar FactPOS con una venta en curso, queda en pausa
   useEffect(() => {
     const f = () => { if (lineas.length) pausar(); };
@@ -686,6 +690,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
           <button className={"pv-icono" + (verCatalogo ? " activo" : "")} aria-pressed={verCatalogo} onClick={() => setModo(verCatalogo ? "escaner" : "catalogo")} title="Cambiar entre Caja clásica y Caja táctil (F1)">
             <Icono n="catalogo" /><span>{verCatalogo ? "Caja táctil" : "Caja clásica"}</span><kbd>F1</kbd>
           </button>
+          {enlaceAdmin && <button className="pv-icono" onClick={irAdministracion} title="Ir a la administración (si hay una venta en curso, queda en pausa)" aria-label="Ir a la administración"><Icono n="admin" /></button>}
           <button className="pv-icono" onClick={() => setModal("ajustes")} title="Tamaño de letra, colores y atajos"><Icono n="ajustes" /><span>Ajustes</span></button>
           <button className="pv-icono" onClick={bloquear} title="La venta queda en pausa y se pide el PIN"><Icono n="candado" /><span>Bloquear</span></button>
           {verCatalogo && <button className="pv-icono pv-icono-turno" onClick={() => setModal("turno")} title="Cerrar turno (F10)"><Icono n="cierre" /><span>Cerrar turno</span></button>}
@@ -1368,6 +1373,7 @@ function Icono({ n }: { n: string }) {
     catalogo: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
     ajustes: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>,
     candado: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
+    admin: <><path d="M3.5 10.5 12 3.5l8.5 7" /><path d="M5.5 9.5V20h13V9.5" /><path d="M10 20v-6h4v6" /></>,
     salir: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5M21 12H9" /></>,
     codigo: <><path d="M3 5v14M6 5v14M10 5v14M13 5v14M17 5v14M21 5v14" /></>,
     lupa: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></>,

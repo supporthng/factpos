@@ -35,6 +35,8 @@ import { api, CONFIG, enPortal, esLocal, fijarModoServidor, fijarSesion, fijarSu
 const Portal = lazy(() => import("./paginas/Portal").then((m) => ({ default: m.Portal })));
 import { Actualizaciones } from "./paginas/Actualizaciones";
 import { Licencia, AvisoLicencia } from "./paginas/Licencia";
+import { useEnlaceCaja } from "./enlaceCaja";
+import { ContadorPlanLite } from "./paginas/PlanLite";
 import { CatalogoCtx, type CatalogoAdmin } from "./ui";
 import { Resumen } from "./paginas/Resumen";
 const RecibosIngreso = lazy(() => import("./paginas/RecibosIngreso").then((m) => ({ default: m.RecibosIngreso })));
@@ -162,9 +164,11 @@ const SECCIONES = [
   { id: "actualizaciones", titulo: "Actualizaciones", grupo: "Sistema", C: Actualizaciones, i: "actualizaciones", p: ["admin.config"] },
   { id: "incidentes", titulo: "Incidentes y soporte", grupo: "Sistema", C: Incidentes, i: "incidentes", p: ["admin.config"] },
 ] as const;
+/** Plan Emprendedores (FactPOS Lite): menú reducido, solo vender, inventario, compras, por cobrar y lo básico del negocio. */
+const SECCIONES_LITE = new Set(["resumen", "puesta", "vender", "consultaexistencias", "porcobrar", "facturas", "cotizaciones", "clientela", "productos", "inventario", "compras", "ajustes", "cxc", "cierres", "caja", "fiscal", "ncf", "reportes", "empresa", "usuarios", "formatos", "respaldos", "licencia", "seguridad", "actualizaciones"]);
 /** Versión celular (pantalla angosta): solo lo que el dueño necesita en el día a día. */
 const SECCIONES_MOVIL_BASE = ["vender", "consultaexistencias", "resumen", "productos", "compras", "inventario", "ajustes", "conteos", "traspasos", "kardex", "precios", "ofertas", "clientela", "cotizaciones", "facturas", "pedidos", "cxc", "cierres", "caja", "estadisticas", "reportes"];
-interface CfgMovil { habilitada: boolean; secciones: string[]; aplica: boolean }
+interface CfgMovil { habilitada: boolean; secciones: string[]; aplica: boolean; soloConsulta?: boolean }
 const lee = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const guarda = (k: string, v: string | null) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
 function useVersionMovil(cfg: CfgMovil | null) {
@@ -180,7 +184,7 @@ function useVersionMovil(cfg: CfgMovil | null) {
   const activa = cfg ? cfg.habilitada : true; // sin configurar: la versión celular viene activa
   const permitido = !cfg || cfg.aplica || admin; // los administradores siempre entran
   return { admin, angosta, activa, bloqueado: angosta && activa && !permitido, secciones: new Set(cfg?.secciones ?? SECCIONES_MOVIL_BASE),
-    movil: angosta && activa && !(admin && completa), puedeAlternar: angosta && admin && activa, alternar: () => { guarda("factpos.versionCompleta", completa ? null : "1"); setCompleta(!completa); } };
+    movil: angosta && activa && !(admin && completa && !cfg?.soloConsulta), puedeAlternar: angosta && admin && activa && !cfg?.soloConsulta, alternar: () => { guarda("factpos.versionCompleta", completa ? null : "1"); setCompleta(!completa); } };
 }
 /** Vendedor: solo vende, cotiza y consulta existencias; entra directo a la terminal de ventas */
 const soloVende = () => puede("admin.vender") && !puede("*") && ["admin.facturas", "admin.compras", "admin.productos", "admin.reportes", "admin.inventario", "admin.config", "admin.cierres"].every((x) => !puede(x));
@@ -292,6 +296,7 @@ function AppInterna() {
   const [error, setError] = useState("");
   const [logo, setLogo] = useState<string | null>(null);
   const [tipoNegocio, setTipoNegocio] = useState("");
+  const enlaceCaja = useEnlaceCaja(); // solo en la instalación todo en uno: la caja la sirve este mismo servidor
   const [modulos, setModulos] = useState<string[] | null>(null); // módulos que la empresa enciende además de los de su tipo (null = todavía no se sabe)
   const [cambiarClave, setCambiarClave] = useState(false);
   /** Entró con la contraseña inicial: tiene que crear la suya antes de usar nada. */
@@ -359,7 +364,7 @@ function AppInterna() {
     );
   }
 
-  const visibles = ((enPortal ? SECCIONES_PORTAL : SECCIONES) as readonly Item[]).filter((s) => s.p.some(puede) && seccionDisponible(s.id, tipoNegocio) && (s.id !== "lavado" || !!modulos?.includes("LAVADO")) && (s.id !== "gomera" || !!modulos?.includes("GOMERA")) && (s.id !== "boutique" || !!modulos?.includes("BOUTIQUE")) && (s.id !== "salon" || !!modulos?.includes("SALON")) && (enPortal || !vm.movil || vm.admin || vm.secciones.has(s.id)))
+  const visibles = ((enPortal ? SECCIONES_PORTAL : SECCIONES) as readonly Item[]).filter((s) => s.p.some(puede) && (!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id)) && seccionDisponible(s.id, tipoNegocio) && (s.id !== "lavado" || !!modulos?.includes("LAVADO")) && (s.id !== "gomera" || !!modulos?.includes("GOMERA")) && (s.id !== "boutique" || !!modulos?.includes("BOUTIQUE")) && (s.id !== "salon" || !!modulos?.includes("SALON")) && (enPortal || !vm.movil || vm.admin || vm.secciones.has(s.id)))
     .map((s): Item => (s.id === "lavado" && modulos?.includes("GOMERA") ? { ...s, titulo: "Servicios de taller" } : s));
   const grupos = [...new Set(visibles.map((s) => s.grupo))];
   const enGrupo = (g: string) => visibles.filter((s) => s.grupo === g);
@@ -490,6 +495,7 @@ function AppInterna() {
                   <h1>{saludo()}, {sesion.nombre.split(" ")[0]}</h1>
                   <p className="suave">{enPortal ? "Esto es lo que pasa hoy en el portal." : "¿Qué desea hacer hoy? Elija una función."}</p>
                 </div>
+                {!enPortal && <ContadorPlanLite />}
                 <div className="buscador-inicio">
                   <span className="buscador-lupa" aria-hidden="true"><Icono n="buscar" tamano={18} /></span>
                   <input type="search" value={buscaOpcion} onChange={(e) => setBuscaOpcion(e.target.value)} placeholder="Buscar una opción: productos, facturas, NCF, precios…" aria-label="Buscar una opción"
@@ -511,6 +517,12 @@ function AppInterna() {
                 ) : (<>
                 <h2 className="titulo-seccion">Módulos</h2>
                 <div className="cuadricula cuadricula-grupos">
+                  {enlaceCaja && esLocal() && (puede("*") || puede("venta.crear") || puede("admin.vender")) && (
+                    <button className="mosaico mosaico-grupo" style={{ "--c": "#0f766e" } as React.CSSProperties} onClick={() => { location.href = enlaceCaja; }}>
+                      <span className="mosaico-icono"><Icono n="caja" tamano={28} /></span>
+                      <span className="mosaico-texto"><b>Caja</b><small>Abrir la caja para vender y cobrar</small></span>
+                    </button>
+                  )}
                   {grupos.map((g) => {
                     const dg = datosGrupo(g), items = enGrupo(g);
                     return (
