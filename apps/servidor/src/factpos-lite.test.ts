@@ -15,7 +15,7 @@ describe("FactPOS Lite · plan Emprendedores", () => {
     expect(LIMITES_EMPRENDEDORES).toEqual({ ecfMes: 250, usuarios: 3, avisoEcf: 200 });
   });
   it("se reconoce por el nombre del plan y no cambia nada con otros planes ni sin licencia", () => {
-    expect(plan).toContain('=== "emprendedores"');
+    expect(plan).toContain('["emprendedores", "onetech emprendedores"].includes(plano(nombre))');
     expect(plan).toContain("if (tipoEcf === \"E34\" || !(await esPlanEmprendedores())) return;");
     expect(plan).toContain("if (!(await esPlanEmprendedores())) return;");
   });

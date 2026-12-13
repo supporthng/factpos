@@ -59,3 +59,11 @@ describe("FactPOS Lite con el plan Emprendedores", () => {
     await expect(verificarCupoUsuario(conteo(3).c, "empresa-1")).rejects.toThrow(/3 usuarios/);
   });
 });
+
+describe("FactPOS Lite comprado en Onetech", () => {
+  it("reconoce «Emprendedores» puesto a mano y «Onetech Emprendedores» de la venta en línea, y nada más", async () => {
+    const { esNombreEmprendedores } = await import("./licencia/emprendedores.js");
+    for (const n of ["Emprendedores", "emprendedores", "Onetech Emprendedores", " ONETECH emprendedores "]) expect(esNombreEmprendedores(n)).toBe(true);
+    for (const n of [null, "", "Onetech Básico", "Onetech Pro", "Emprendedores Plus", "Onetech Emprendedores Plus"]) expect(esNombreEmprendedores(n)).toBe(false);
+  });
+});

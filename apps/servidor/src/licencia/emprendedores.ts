@@ -16,8 +16,11 @@ export const SECCIONES_MOVIL_LITE = ["resumen", "reportes"] as const;
 
 const plano = (t?: string | null) => (t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 
+/** «Emprendedores» puesto a mano en el portal, o «Onetech Emprendedores» cuando la licencia se compró en Onetech. */
+export const esNombreEmprendedores = (nombre?: string | null) => ["emprendedores", "onetech emprendedores"].includes(plano(nombre));
+
 export async function esPlanEmprendedores(): Promise<boolean> {
-  try { return plano((await estadoLicencia()).datos?.plan) === "emprendedores"; } catch { return false; }
+  try { return esNombreEmprendedores((await estadoLicencia()).datos?.plan); } catch { return false; }
 }
 
 type Q = { query: typeof pool.query };
