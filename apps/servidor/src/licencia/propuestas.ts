@@ -186,15 +186,15 @@ const tarjeta = (t: TarjetaProp) =>
   `<div class="tarj"><div class="ic">${t.i}</div><h3>${esc(t.t)}</h3><p>${esc(t.d)}</p>${t.l ? `<ul class="mini-l">${t.l.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`;
 
 const rd = (v: number) => `RD$ ${v.toLocaleString("es-DO")}`;
-/** «Su inversión»: cada línea del precio con su porqué, el ITBIS y el total. Es el desglose que calculó Onetech al crear la propuesta. */
+/** «Su inversión»: cada línea del precio con su porqué y el total (subtotal e ITBIS solo si Onetech lo suma; por defecto no). Es el desglose que calculó Onetech al crear la propuesta. */
 function seccionInversion(v: Inversion): string {
   const nota = v.periodo === "Mensual" ? "al mes" : v.periodo === "Anual" ? "al año" : "en un solo pago";
   return `<section id="inversion"><div class="cont"><div class="tit"><small>Su inversión</small><h2>Qué cuesta y por qué</h2>
   <p>${esc(v.plan)} · ${v.licencias > 1 ? `${v.licencias} licencias (una por razón social)` : "1 licencia"} · ${v.sucursales} sucursal${v.sucursales > 1 ? "es" : ""} por licencia. Precios en pesos dominicanos.</p></div>
   <div class="tarj" style="padding:0;overflow:hidden"><table style="width:100%;border-collapse:collapse;font-size:15px">
     ${v.lineas.map((l) => `<tr><td style="padding:14px 16px;border-bottom:1px solid rgba(128,128,128,.25)"><b>${esc(l.concepto)}</b><div style="opacity:.75;font-size:13.5px;margin-top:4px">${esc(l.detalle)}</div></td><td style="padding:14px 16px;border-bottom:1px solid rgba(128,128,128,.25);text-align:right;white-space:nowrap;vertical-align:top">${l.monto === 0 ? "Incluida" : rd(l.monto)}</td></tr>`).join("")}
-    <tr><td style="padding:12px 16px;opacity:.8">Subtotal</td><td style="padding:12px 16px;text-align:right">${rd(v.subtotal)}</td></tr>
-    <tr><td style="padding:12px 16px;opacity:.8">ITBIS 18%</td><td style="padding:12px 16px;text-align:right">${rd(v.itbis)}</td></tr>
+    ${v.itbis > 0 ? `<tr><td style="padding:12px 16px;opacity:.8">Subtotal</td><td style="padding:12px 16px;text-align:right">${rd(v.subtotal)}</td></tr>
+    <tr><td style="padding:12px 16px;opacity:.8">ITBIS 18%</td><td style="padding:12px 16px;text-align:right">${rd(v.itbis)}</td></tr>` : ""}
     <tr><td style="padding:14px 16px;font-size:17px"><b>Total ${nota}</b></td><td style="padding:14px 16px;text-align:right;font-size:17px"><b>${rd(v.total)}</b></td></tr>
   </table></div>
   <p style="opacity:.7;font-size:13.5px;margin-top:10px">Precios vigentes al momento de esta propuesta, sin compromiso. Incluye actualizaciones y soporte.</p></div></section>`;
