@@ -17,7 +17,8 @@ describe("Proveedores y Gastos (FactPOS Lite)", () => {
   it("los gastos se anulan, no se borran, y siempre se filtran por empresa", () => {
     expect(gastos).toContain("SET anulado = TRUE");
     expect(gastos).not.toMatch(/DELETE FROM/);
-    expect(gastos.match(/empresa_id = \$1/g)!.length).toBeGreaterThanOrEqual(2);
+    expect(gastos).toContain("WHERE empresa_id = $1 AND NOT anulado");
+    expect(gastos).toContain("WHERE id = $1 AND empresa_id = $2 AND NOT anulado");
   });
   it("proveedores filtra por empresa y no toca las compras", () => {
     expect(prov).toContain("p.empresa_id = $1");
