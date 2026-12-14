@@ -67,6 +67,8 @@ const Conteos = lazy(() => import("./paginas/Conteos").then((m) => ({ default: m
 const Precios = lazy(() => import("./paginas/Precios").then((m) => ({ default: m.Precios })));
 const Ofertas = lazy(() => import("./paginas/Ofertas").then((m) => ({ default: m.Ofertas })));
 const Clientes = lazy(() => import("./paginas/Clientes").then((m) => ({ default: m.Clientes })));
+const Proveedores = lazy(() => import("./paginas/Proveedores").then((m) => ({ default: m.Proveedores })));
+const Gastos = lazy(() => import("./paginas/Gastos").then((m) => ({ default: m.Gastos })));
 const Cierres = lazy(() => import("./paginas/Cierres").then((m) => ({ default: m.Cierres })));
 const Cotizaciones = lazy(() => import("./paginas/Cotizaciones").then((m) => ({ default: m.Cotizaciones })));
 const Traspasos = lazy(() => import("./paginas/Traspasos").then((m) => ({ default: m.Traspasos })));
@@ -112,6 +114,8 @@ const SECCIONES = [
   { id: "colecciones", titulo: "Colecciones", grupo: "Inventario", C: Colecciones, i: "productos", p: ["admin.productos"] },
   { id: "inventario", titulo: "Existencias", grupo: "Inventario", C: Inventario, i: "inventario", p: ["admin.inventario", "admin.reportes"] },
   { id: "compras", titulo: "Compras", grupo: "Inventario", C: Compras, i: "compras", p: ["admin.compras"] },
+  { id: "proveedores", titulo: "Proveedores", grupo: "Inventario", C: Proveedores, i: "compras", p: ["admin.compras"] },
+  { id: "gastos", titulo: "Gastos del negocio", grupo: "Finanzas", C: Gastos, i: "caja", p: ["admin.cierres"] },
   { id: "ordenes-compra", titulo: "Órdenes de compra", grupo: "Inventario", C: OrdenesCompra, i: "compras", p: ["admin.compras"] },
   { id: "traspasos", titulo: "Traspasos", grupo: "Inventario", C: Traspasos, i: "traspasos", p: ["admin.traspasos", "admin.recibir"] },
   { id: "farmacia", titulo: "Farmacia", grupo: "Inventario", C: Farmacia, i: "inventario", p: ["admin.inventario"] },
@@ -165,7 +169,7 @@ const SECCIONES = [
   { id: "incidentes", titulo: "Incidentes y soporte", grupo: "Sistema", C: Incidentes, i: "incidentes", p: ["admin.config"] },
 ] as const;
 /** Plan Emprendedores (FactPOS Lite): menú reducido, solo vender, inventario, compras, por cobrar y lo básico del negocio. */
-const SECCIONES_LITE = new Set(["resumen", "puesta", "vender", "consultaexistencias", "porcobrar", "facturas", "cotizaciones", "clientela", "productos", "inventario", "compras", "ajustes", "cxc", "cierres", "caja", "fiscal", "ncf", "reportes", "empresa", "usuarios", "formatos", "respaldos", "licencia", "seguridad", "actualizaciones"]);
+const SECCIONES_LITE = new Set(["resumen", "puesta", "vender", "consultaexistencias", "porcobrar", "facturas", "cotizaciones", "clientela", "productos", "inventario", "compras", "proveedores", "gastos", "ajustes", "cxc", "cierres", "caja", "fiscal", "ncf", "reportes", "empresa", "usuarios", "formatos", "respaldos", "licencia", "seguridad", "actualizaciones"]);
 /** Versión celular (pantalla angosta): solo lo que el dueño necesita en el día a día. */
 const SECCIONES_MOVIL_BASE = ["vender", "consultaexistencias", "resumen", "productos", "compras", "inventario", "ajustes", "conteos", "traspasos", "kardex", "precios", "ofertas", "clientela", "cotizaciones", "facturas", "pedidos", "cxc", "cierres", "caja", "estadisticas", "reportes"];
 interface CfgMovil { habilitada: boolean; secciones: string[]; aplica: boolean; soloConsulta?: boolean }

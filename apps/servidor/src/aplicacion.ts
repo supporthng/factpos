@@ -13,6 +13,8 @@ import { rutasCentralCotizaciones } from "./rutas/central-cotizaciones.js";
 import { rutasCentralCierres } from "./rutas/central-cierres.js";
 import { rutasCentralEmpresas } from "./rutas/central-empresas.js";
 import { rutasCentralEmprendedores } from "./rutas/central-emprendedores.js";
+import { rutasCentralProveedores } from "./rutas/central-proveedores.js";
+import { rutasCentralGastos } from "./rutas/central-gastos.js";
 import { rutasDgiiPublico } from "./rutas/dgii-publico.js";
 import { rutasPortalLector } from "./lector/portal.js";
 import { rutasPortalGastos } from "./licencia/gastos.js";
@@ -370,6 +372,8 @@ export async function crearApp() {
     await app.register(rutasCentralCierres);
     await app.register(rutasCentralEmpresas);
     await app.register(rutasCentralEmprendedores);
+    await app.register(rutasCentralProveedores);
+    await app.register(rutasCentralGastos);
     await app.register(rutasCentralIncidentes);
     await app.register(rutasCentralCorreo);
     await app.register(rutasRecuperarClave);
