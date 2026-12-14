@@ -1203,6 +1203,7 @@ export async function urlDescargaVerificador(so: string) {
 const CATALOGO_INSTALADORES = [
   { id: "setup", titulo: "Instalador completo de FactPOS", para: "Servidor, cajas y administración de escritorio", plataforma: "Windows" },
   { id: "caja", titulo: "Instalador de Caja", para: "Solo la caja de venta (sin servidor ni base de datos)", plataforma: "Windows" },
+  { id: "lite", titulo: "Instalador de FactPOS Lite", para: "Una sola computadora con todo: servidor, caja y administración (plan Emprendedores)", plataforma: "Windows" },
   { id: "admin-windows", titulo: "FactPOS Admin para Windows", para: "Administración remota en computadora", plataforma: "Windows" },
   { id: "admin-android", titulo: "FactPOS Admin para Android", para: "Administración remota en celular o tableta", plataforma: "Android (APK)" },
   { id: "vendedor-windows", titulo: "FactPOS Vendedor para Windows", para: "Terminal de ventas del vendedor (busca sola el servidor de la tienda)", plataforma: "Windows" },
@@ -1230,8 +1231,9 @@ export async function listarInstaladores() {
   const v = await ultimaVersion().catch(() => null);
   return Promise.all(CATALOGO_INSTALADORES.map(async (c) => {
     try {
-      if (c.id === "setup" || c.id === "caja") {
-        const a = v?.[c.id];
+      if (c.id === "setup" || c.id === "caja" || c.id === "lite") {
+        // FactPOS Lite usa el instalador «Mono Caja» (una sola PC); el plan Emprendedores de la licencia es lo que limita las funciones
+        const a = c.id === "lite" ? v?.unaPc : v?.[c.id];
         return { ...c, publicado: !!a, nombre: a?.nombre ?? null, version: a ? v!.version : null, compilacion: null as number | null, fecha: v?.publicada ?? null, tamano: null as number | null };
       }
       const app = APPS_VERIFICADOR[CLAVE_APP[c.id]];
@@ -1247,9 +1249,9 @@ export async function listarInstaladores() {
 
 /** Dirección temporal de descarga de uno de los instaladores del catálogo */
 export async function enlaceInstalador(id: string) {
-  if (id === "setup" || id === "caja") {
+  if (id === "setup" || id === "caja" || id === "lite") {
     const v = await ultimaVersion();
-    const a = v?.[id];
+    const a = id === "lite" ? v?.unaPc : v?.[id];
     if (!a) throw new ErrorNegocio("Ese instalador todavía no está publicado", 404);
     return { url: await urlDescarga(a), nombre: a.nombre };
   }
