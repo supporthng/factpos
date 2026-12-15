@@ -109,6 +109,8 @@ const REPORTES: Record<string, { vista: string; fecha?: boolean; sucursal?: bool
   "sucursales": { vista: "rpt_resumen_sucursales", sucursal: true, orden: "sucursal" },
   "ventas-sucursal": { vista: "rpt_ventas_sucursal", fecha: true, sucursal: true, orden: "fecha DESC, venta_total DESC" },
   "ventas-comprobante": { vista: "rpt_ventas_comprobante", fecha: true, sucursal: true, orden: "fecha DESC, prefijo, tipo" },
+  // Factura por factura: comprobante, cliente y RNC (la consulta propia está en el manejador de abajo)
+  "ventas-comprobante-detalle": { vista: "rpt_ventas_comprobante", fecha: true, sucursal: true },
   "entradas-noche": { vista: "rpt_entradas_noche", fecha: true, sucursal: true, orden: "fecha DESC, cantidad DESC" },
   "cortesias": { vista: "rpt_control_cuentas", fecha: true, sucursal: true, orden: "fecha DESC, hora DESC" },
   "anulaciones": { vista: "rpt_control_anulaciones", fecha: true, sucursal: true, orden: "hora DESC" },
@@ -626,6 +628,34 @@ export async function rutasCentralInventario(app: FastifyInstance) {
     if (def.empresa) { params.push(empresaDe(req)); cond.push(`empresa_id = $${params.length}`); }
     if (def.fecha && f.desde) { params.push(f.desde); cond.push(`fecha >= $${params.length}::date`); }
     if (def.fecha && f.hasta) { params.push(f.hasta); cond.push(`fecha <= $${params.length}::date`); }
+
+    // Detalle por factura: fecha, número de comprobante (e-NCF, NCF o FI-), cliente, RNC o cédula, montos y estado
+    if (nombre === "ventas-comprobante-detalle") {
+      const ps: unknown[] = [empresaDe(req)];
+      const w = ["s.empresa_id = $1", "v.tipo_documento IN ('E31','E32','B01','B02','B14','B15','B16','SIN')"];
+      const permitidas = sucursalesDe(req);
+      if (permitidas) { ps.push(permitidas); w.push(`v.sucursal_id = ANY($${ps.length}::uuid[])`); }
+      if (f.sucursalId) { ps.push(f.sucursalId); w.push(`v.sucursal_id = $${ps.length}`); }
+      if (f.desde) { ps.push(f.desde); w.push(`(v.creado_en AT TIME ZONE 'America/Santo_Domingo')::date >= $${ps.length}::date`); }
+      if (f.hasta) { ps.push(f.hasta); w.push(`(v.creado_en AT TIME ZONE 'America/Santo_Domingo')::date <= $${ps.length}::date`); }
+      if (f.familia) { ps.push(f.familia); w.push(`CASE WHEN v.tipo_documento LIKE 'E%' THEN 'E' WHEN v.tipo_documento LIKE 'B%' THEN 'B' ELSE 'FI-' END = $${ps.length}`); }
+      if (f.tipo) { ps.push(f.tipo); w.push(`v.tipo_documento = $${ps.length}`); }
+      const d = await pool.query(
+        `SELECT (v.creado_en AT TIME ZONE 'America/Santo_Domingo')::date AS fecha,
+                COALESCE(ed.encf, v.numero_documento) AS comprobante, v.tipo_documento AS tipo,
+                COALESCE(cl.nombre, 'CLIENTE GENERICO') AS cliente,
+                CASE WHEN cl.tipo_documento IN ('RNC','CEDULA') THEN cl.documento END AS rnc_cedula,
+                v.subtotal, v.itbis, v.total,
+                CASE WHEN EXISTS (SELECT 1 FROM ventas n WHERE n.venta_origen_id = v.id AND NOT n.parcial AND n.tipo_documento IN ('E34','ANU')) THEN 'Anulada' ELSE 'Emitida' END AS estado,
+                s.nombre AS sucursal
+           FROM ventas v
+           JOIN sucursales s ON s.id = v.sucursal_id
+           LEFT JOIN ecf_documentos ed ON ed.venta_id = v.id
+           LEFT JOIN clientes cl ON cl.id = v.cliente_id
+          WHERE ${w.join(" AND ")}
+          ORDER BY v.creado_en DESC LIMIT 20000`, ps);
+      return f.formato === "csv" ? enviarCsv(rep, nombre, d.rows) : d.rows;
+    }
 
     // Ventas por tipo de comprobante: filtrar por familia (e-CF, NCF serie B, sin comprobante) y por tipo
     if (nombre === "ventas-comprobante") {

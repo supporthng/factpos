@@ -19,7 +19,7 @@ describe("Ventas por tipo de comprobante: filtros por familia y tipo", () => {
     expect(srv).toContain("if (f.tipo) {");
   });
   it("la pantalla tiene los dos filtros y el resumen por tipo, solo en este reporte", () => {
-    expect(ui).toContain('rep === "ventas-comprobante" && <>');
+    expect(ui).toContain('{esComprobante && <>');
     expect(ui).toContain("ResumenPorTipo");
     expect(ui).toContain("e-CF electrónico (E)");
     expect(ui).toContain("Sin comprobante (FI-)");

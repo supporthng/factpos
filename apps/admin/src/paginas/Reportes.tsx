@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { descargarCsv, rd, num, hoy } from "../api";
 import { Aviso, Encabezado, SelectorSucursal, Tabla, useDatos } from "../ui";
+import { imprimirReporte } from "../impresion";
 
 /** Familias y tipos del reporte «Ventas por tipo de comprobante» (E = e-CF, B = NCF serie B, FI- = sin comprobante). */
 const FAMILIAS_COMP = [{ id: "E", titulo: "e-CF electrónico (E)" }, { id: "B", titulo: "NCF serie B (B)" }, { id: "FI-", titulo: "Sin comprobante (FI-)" }];
@@ -42,6 +43,7 @@ type Rep = { id: string; titulo: string; grupo: string; desc: string; fechas?: b
 const REPORTES: Rep[] = [
   { id: "ventas-sucursal", titulo: "Ventas por sucursal", grupo: "Ventas", fechas: true, desc: "Cuánto vendió cada sucursal en el período: facturas, descuentos, ITBIS y total." },
   { id: "ventas-comprobante", titulo: "Ventas por tipo de comprobante", grupo: "Ventas", fechas: true, desc: "Separa lo facturado con e-CF (E), NCF serie B y facturas internas (FI-)." },
+  { id: "ventas-comprobante-detalle", titulo: "Facturas por tipo de comprobante (detalle)", grupo: "Ventas", fechas: true, desc: "Factura por factura: número de comprobante, cliente, RNC o cédula, montos y si está anulada. Se filtra por e-CF, NCF serie B o sin comprobante, y por tipo." },
   { id: "ventas-diarias", titulo: "Ventas por día y caja", grupo: "Ventas", fechas: true, desc: "Día a día, cuánto vendió cada caja." },
   { id: "ventas-producto", titulo: "Ventas por producto (día o mes)", grupo: "Ventas", fechas: true, porProducto: true, desc: "Cuántas unidades se vendieron de cada producto, por día o por mes. Escriba el nombre o el SKU para ver uno solo. Las cajas y paquetes cuentan por unidad; las devoluciones restan." },
   { id: "mas-vendidos", titulo: "Productos más vendidos", grupo: "Ventas", fechas: true, desc: "Los 200 productos que más unidades vendieron en el período, del que más al que menos." },
@@ -119,10 +121,11 @@ export function Reportes() {
   const [familia, setFamilia] = useState("");
   const [tipoComp, setTipoComp] = useState("");
   const def = REPORTES.find((r) => r.id === rep)!;
+  const esComprobante = rep === "ventas-comprobante" || rep === "ventas-comprobante-detalle";
   const params = new URLSearchParams({
     ...(sucursalId ? { sucursalId } : {}),
     ...(def.fechas ? { desde, hasta } : {}),
-    ...(rep === "ventas-comprobante" ? { ...(familia ? { familia } : {}), ...(tipoComp ? { tipo: tipoComp } : {}) } : {}),
+    ...(esComprobante ? { ...(familia ? { familia } : {}), ...(tipoComp ? { tipo: tipoComp } : {}) } : {}),
     ...(def.porProducto ? { agrupar, ...(producto.trim() ? { producto: producto.trim() } : {}) } : {}),
   });
   const ruta = `/central/reportes/${rep}?${params}`;
@@ -134,6 +137,7 @@ export function Reportes() {
     if (v === null || v === undefined) return "—";
     if (typeof v === "boolean") return v ? "Sí" : "No";
     if (typeof v === "object") return Array.isArray(v) ? v.join(", ") : JSON.stringify(v);
+    if (/rnc|cedula|documento|comprobante/.test(c)) return String(v);
     if (/^-?\d+(\.\d+)?$/.test(String(v))) return DINERO.test(c) && !/pct|porc/.test(c) ? rd(v) : num(v, String(v).includes(".") && Number(v) % 1 ? 2 : 0);
     if (/^\d{4}-\d{2}-\d{2}T/.test(String(v))) return new Date(v).toLocaleString("es-DO", { dateStyle: "short", timeStyle: "short" });
     if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return new Date(`${v}T12:00:00`).toLocaleDateString("es-DO", { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -143,6 +147,20 @@ export function Reportes() {
 
   const q = buscarFila.trim().toLowerCase();
   const visibles = q ? filas.filter((f) => cols.some((c) => formato(c, f[c]).toLowerCase().includes(q))) : filas;
+  // En el detalle por factura, las anuladas se ven pero no suman
+  const sumables = rep === "ventas-comprobante-detalle" ? visibles.filter((f) => f.estado !== "Anulada") : visibles;
+  const pdf = () => {
+    const fam = FAMILIAS_COMP.find((x) => x.id === familia)?.titulo, tp = TIPOS_COMP.find((x) => x.id === tipoComp)?.titulo;
+    const sumaDe = (c: string) => (c === "unidades" ? num(sumables.reduce((a, f) => a + Number(f[c] ?? 0), 0), 0) : rd(sumables.reduce((a, f) => a + Number(f[c] ?? 0), 0)));
+    return imprimirReporte({
+      titulo: def.titulo,
+      filtros: [...(def.fechas ? [`Del ${new Date(`${desde}T12:00:00`).toLocaleDateString("es-DO")} al ${new Date(`${hasta}T12:00:00`).toLocaleDateString("es-DO")}`] : []),
+        ...(esComprobante ? [fam ? `Comprobante: ${fam}` : "", tp ? `Tipo: ${tp}` : ""].filter(Boolean) : []), ...(q ? [`Filtro: «${buscarFila.trim()}»`] : [])],
+      columnas: cols.map((c) => ({ titulo: etiqueta(c), der: filas.some((f) => /^-?\d+(\.\d+)?$/.test(String(f[c]))) && !/rnc|cedula|documento|comprobante/.test(c) })),
+      filas: visibles.map((f) => cols.map((c) => formato(c, f[c]))),
+      totales: totales.slice(0, 4).map((c) => [etiqueta(c), sumaDe(c)] as [string, string]),
+    }, sucursalId || null);
+  };
   const qr = buscarRep.trim().toLowerCase();
   const lista = REPORTES.filter((r) => (grupo === "Todos" || r.grupo === grupo) && (!qr || (r.titulo + " " + r.desc).toLowerCase().includes(qr)));
   const rangoActivo = def.fechas ? RANGOS.find(([k]) => { const [a, b] = rango(k); return a === desde && b === hasta; })?.[0] : undefined;
@@ -150,7 +168,8 @@ export function Reportes() {
 
   return (
     <>
-      <Encabezado titulo="Reportes" descripcion="Elija un reporte, el período y la sucursal. Se puede exportar a Excel (CSV).">
+      <Encabezado titulo="Reportes" descripcion="Elija un reporte, el período y la sucursal. Se puede exportar a PDF o a Excel (CSV).">
+        <button className="boton" disabled={!filas.length} onClick={pdf}>Exportar a PDF</button>
         <button className="boton" disabled={!filas.length} onClick={() => descargarCsv(ruta, `${rep}-${hasta}`)}>Exportar a Excel (CSV)</button>
       </Encabezado>
       <div className="rp">
@@ -188,7 +207,7 @@ export function Reportes() {
               <label className="rp-campo"><span>Desde</span><input type="date" value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} /></label>
               <label className="rp-campo"><span>Hasta</span><input type="date" value={hasta} min={desde} onChange={(e) => setHasta(e.target.value)} /></label>
             </>}
-            {rep === "ventas-comprobante" && <>
+            {esComprobante && <>
               <label className="rp-campo"><span>Comprobante</span>
                 <select value={familia} onChange={(e) => { setFamilia(e.target.value); setTipoComp(""); }}>
                   <option value="">Todos</option>
@@ -215,7 +234,7 @@ export function Reportes() {
           {totales.length > 0 && (
             <div className="kpis">
               {totales.slice(0, 4).map((c) => (
-                <div key={c} className="kpi"><span className="suave">{etiqueta(c)}</span><b>{c === "unidades" ? num(visibles.reduce((a, f) => a + Number(f[c] ?? 0), 0), 0) : rd(visibles.reduce((a, f) => a + Number(f[c] ?? 0), 0))}</b></div>
+                <div key={c} className="kpi"><span className="suave">{etiqueta(c)}</span><b>{c === "unidades" ? num(sumables.reduce((a, f) => a + Number(f[c] ?? 0), 0), 0) : rd(sumables.reduce((a, f) => a + Number(f[c] ?? 0), 0))}</b></div>
               ))}
             </div>
           )}
@@ -232,7 +251,7 @@ export function Reportes() {
             vacio={filas.length ? "Ninguna fila coincide con el filtro" : def.fechas ? "No hay datos en este período. Pruebe con otras fechas u otra sucursal." : "No hay datos para mostrar."}
             columnas={cols.map((c) => ({
               titulo: etiqueta(c),
-              der: filas.some((f) => /^-?\d+(\.\d+)?$/.test(String(f[c]))),
+              der: filas.some((f) => /^-?\d+(\.\d+)?$/.test(String(f[c]))) && !/rnc|cedula|documento|comprobante/.test(c),
               valor: (f: Record<string, any>) => formato(c, f[c]),
             }))}
           />
