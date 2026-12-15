@@ -23,6 +23,12 @@ export const FUNCIONES = [
     porDefecto: true,
   },
   {
+    clave: "consumo_ncf_predeterminado",
+    titulo: "Factura de consumo con NCF (serie B02) como predeterminada en la caja",
+    descripcion: "Al abrir una venta en la caja, el comprobante que viene elegido es «NCF serie B · Consumo (B02)» en lugar de «e-CF · Consumo (E32)». El cajero puede cambiarlo en cada venta. Requiere tener un rango B02 vigente en Fiscal › Comprobantes (NCF). Desactivado: viene elegido e-CF Consumo (E32), como hasta ahora. No cambia las ventas ya hechas ni las demás pantallas.",
+    porDefecto: false,
+  },
+  {
     clave: "cupos_contingencia",
     titulo: "Cupos de existencia por caja sin servidor",
     descripcion: "Mientras hay servidor, cada caja recibe su parte de la existencia de cada producto (10 unidades y 2 cajas abiertas: 5 y 5). Si se cae el servidor, cada caja vende solo su parte y no se vende de más. Los combos no entran en el reparto. Desactivado: sin servidor las cajas venden con la existencia que conocían, sin límite entre ellas.",

@@ -110,7 +110,7 @@ export async function rutasTurnos(app: FastifyInstance) {
       ...creadas.rows.map((o) => ({ id: o.id, titulo: o.nombre, texto: texto(o), precio: "", imagen: null, activa: true, desde: o.desde, hasta: o.hasta })),
     ] } };
     return { ...c, marca, modulos: { delivery: { activo: Boolean(c.modulos?.delivery?.activo) } },
-      funciones: { sinComprobante: await funcionHabilitada(c.empresaId, "venta_sin_comprobante") } };
+      funciones: { sinComprobante: await funcionHabilitada(c.empresaId, "venta_sin_comprobante"), consumoNcf: await funcionHabilitada(c.empresaId, "consumo_ncf_predeterminado") } };
   });
 
   app.get("/cajas/:cajaId/usuarios", async (req) => {
