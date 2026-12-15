@@ -687,6 +687,7 @@ function RangosNCF() {
   const [form, setForm] = useState({ sucursalId: "", tipo: "B02", desde: "", hasta: "", venceEn: "" });
   const [mensaje, setMensaje] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const [editando, setEditando] = useState<any | null>(null);
   const guardar = async () => {
     setMensaje(""); setGuardando(true);
     try {
@@ -728,9 +729,56 @@ function RangosNCF() {
       {titulo:"Restantes",valor:r=>num(r.restantes)},
       {titulo:"Vence",valor:r=>String(r.venceEn).slice(0,10)},
       {titulo:"Estado",valor:r=>r.activo?(r.vigente?"Vigente":"Vencido o agotado"):"Desactivado"},
-      {titulo:"Acción",valor:r=><button className="enlace" onClick={()=>cambiar(r.id,!r.activo)}>{r.activo?"Desactivar":"Activar"}</button>},
+      {titulo:"Acción",valor:r=><span style={{display:"flex",gap:12}}><button className="enlace" onClick={()=>setEditando(r)}>Editar</button><button className="enlace" onClick={()=>cambiar(r.id,!r.activo)}>{r.activo?"Desactivar":"Activar"}</button></span>},
     ]}/>
+    {editando && <EditarRangoNcf rango={editando} onCerrar={()=>setEditando(null)} onGuardado={()=>{setEditando(null);setMensaje("Rango actualizado.");rangos.recargar();}}/>}
   </>;
+}
+
+/** Editar un rango NCF: lo ya usado no se toca (inicio solo si no se usó nada, final no menor al último usado, próximo solo hacia adelante). */
+function EditarRangoNcf({ rango, onCerrar, onGuardado }: { rango: any; onCerrar: () => void; onGuardado: () => void }) {
+  const usados = Number(rango.siguiente) > Number(rango.desde);
+  const [f, setF] = useState({ desde: String(rango.desde), hasta: String(rango.hasta), siguiente: String(rango.siguiente), venceEn: String(rango.venceEn).slice(0, 10) });
+  const [msg, setMsg] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  const soloNum = (v: string) => v.replace(/\D/g, "").slice(0, 8);
+  const guardar = async () => {
+    setGuardando(true); setMsg("");
+    try {
+      const cuerpo: Record<string, unknown> = {};
+      if (Number(f.desde) !== Number(rango.desde)) cuerpo.desde = Number(f.desde);
+      if (Number(f.hasta) !== Number(rango.hasta)) cuerpo.hasta = Number(f.hasta);
+      if (Number(f.siguiente) !== Number(rango.siguiente)) cuerpo.siguiente = Number(f.siguiente);
+      if (f.venceEn !== String(rango.venceEn).slice(0, 10)) cuerpo.venceEn = f.venceEn;
+      if (!Object.keys(cuerpo).length) { onCerrar(); return; }
+      await api(`/central/fiscal/ncf/rangos/${rango.id}`, { metodo: "PATCH", cuerpo });
+      onGuardado();
+    } catch (e) { setMsg((e as Error).message); } finally { setGuardando(false); }
+  };
+  const salta = Number(f.siguiente) > Number(rango.siguiente);
+  return (
+    <div className="fondo-modal" onMouseDown={onCerrar}>
+      <div className="modal" onMouseDown={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
+        <h2 style={{ marginTop: 0 }}>Editar rango {rango.tipo}</h2>
+        <p className="suave pequeno">{rango.sucursal} · último número usado: {usados ? `${rango.tipo}${String(Number(rango.siguiente) - 1).padStart(8, "0")}` : "ninguno todavía"}</p>
+        <div className="dos-col">
+          <label className="campo"><span>Desde</span><input inputMode="numeric" disabled={usados} value={f.desde} onChange={(e) => setF({ ...f, desde: soloNum(e.target.value), siguiente: soloNum(e.target.value) })} /></label>
+          <label className="campo"><span>Hasta</span><input inputMode="numeric" value={f.hasta} onChange={(e) => setF({ ...f, hasta: soloNum(e.target.value) })} /></label>
+        </div>
+        <div className="dos-col">
+          <label className="campo"><span>Próximo número</span><input inputMode="numeric" value={f.siguiente} onChange={(e) => setF({ ...f, siguiente: soloNum(e.target.value) })} /></label>
+          <label className="campo"><span>Vence</span><input type="date" value={f.venceEn} onChange={(e) => setF({ ...f, venceEn: e.target.value })} /></label>
+        </div>
+        <p className="suave pequeno">{usados ? "Ya se usaron números: el inicio no se puede cambiar, el final no puede quedar por debajo del último usado y el próximo número solo puede avanzar." : "Aún no se ha usado ningún número de este rango."}</p>
+        {salta && <p className="suave pequeno">Los números que se salten ({rango.tipo}{String(rango.siguiente).padStart(8, "0")} a {rango.tipo}{String(Number(f.siguiente) - 1).padStart(8, "0")}) quedan sin usar: repórtelos a la DGII como anulados si corresponde.</p>}
+        {msg && <Aviso texto={msg} />}
+        <div className="acciones-modal">
+          <button className="boton" onClick={onCerrar}>Cancelar</button>
+          <button className="boton primario" disabled={guardando} onClick={guardar}>{guardando ? "Guardando…" : "Guardar"}</button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function RangosNcf() {

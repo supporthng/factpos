@@ -366,7 +366,9 @@ export async function rutasCentralFiscal(app: FastifyInstance) {
       `SELECT r.id, r.sucursal_id AS "sucursalId", s.nombre AS sucursal, r.tipo,
               r.desde::text, r.hasta::text, r.siguiente::text,
               to_char(r.vence_en, 'YYYY-MM-DD') AS "venceEn", r.activo,
-              GREATEST(0, r.hasta - r.siguiente + 1)::text AS disponibles
+              GREATEST(0, r.hasta - r.siguiente + 1)::text AS disponibles,
+              GREATEST(0, r.hasta - r.siguiente + 1)::text AS restantes,
+              (r.vence_en >= CURRENT_DATE AND r.siguiente <= r.hasta) AS vigente
          FROM facturacion_rangos_ncf r
          JOIN sucursales s ON s.id = r.sucursal_id
         WHERE s.empresa_id = $1 AND ($2::uuid[] IS NULL OR s.id = ANY($2))
@@ -408,6 +410,66 @@ export async function rutasCentralFiscal(app: FastifyInstance) {
     });
     rep.code(201);
     return resultado;
+  });
+
+  /**
+   * Editar un rango NCF (serie B). Los números ya usados no se tocan:
+   *  - el inicio solo cambia si aún no se usó ninguno;
+   *  - el final no puede quedar por debajo del último número usado;
+   *  - el próximo número solo puede avanzar (retroceder repetiría comprobantes);
+   *  - el vencimiento puede cambiarse a una fecha vigente;
+   *  - también acepta { activo } (activar/desactivar).
+   * Nada de esto toca las secuencias e-CF.
+   */
+  app.patch("/central/fiscal/ncf/rangos/:id", async (req) => {
+    const id = uuid.parse((req.params as { id: string }).id);
+    const b = z.object({
+      desde: z.number().int().min(1).max(99999999).optional(),
+      hasta: z.number().int().min(1).max(99999999).optional(),
+      siguiente: z.number().int().min(1).max(100000000).optional(),
+      venceEn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      activo: z.boolean().optional(),
+    }).refine((x) => Object.keys(x).length > 0, "No hay nada que cambiar").parse(req.body);
+    const permitidas = sucursalesDe(req);
+    await enTransaccion(async (c) => {
+      await c.query("SELECT id FROM empresas WHERE id=$1 FOR UPDATE", [empresaDe(req)]);
+      const f = (await c.query(
+        `SELECT r.tipo, r.desde::bigint AS desde, r.hasta::bigint AS hasta, r.siguiente::bigint AS siguiente, to_char(r.vence_en,'YYYY-MM-DD') AS vence, r.activo
+           FROM facturacion_rangos_ncf r JOIN sucursales s ON s.id=r.sucursal_id
+          WHERE r.id=$1 AND s.empresa_id=$2 AND ($3::uuid[] IS NULL OR s.id=ANY($3)) FOR UPDATE OF r`,
+        [id, empresaDe(req), permitidas])).rows[0];
+      if (!f) throw new ErrorNegocio("Rango no encontrado", 404);
+      const desde0 = Number(f.desde), hasta0 = Number(f.hasta), sig0 = Number(f.siguiente);
+      const usados = sig0 > desde0;
+      const desde = b.desde ?? desde0;
+      const hasta = b.hasta ?? hasta0;
+      if (desde !== desde0 && usados) throw new ErrorNegocio("Ya se usaron números de este rango: el inicio no se puede cambiar", 409);
+      if (hasta < desde) throw new ErrorNegocio("El final no puede ser menor que el inicio", 400);
+      if (hasta < sig0 - 1) throw new ErrorNegocio(`El final no puede quedar por debajo del último número usado (${sig0 - 1})`, 409);
+      let siguiente = desde !== desde0 ? desde : sig0;
+      if (b.siguiente !== undefined) {
+        if (b.siguiente < desde) throw new ErrorNegocio("El próximo número no puede ser menor que el inicio", 400);
+        if (b.siguiente < sig0) throw new ErrorNegocio("El próximo número no puede retroceder: se repetirían comprobantes", 409);
+        if (b.siguiente > hasta + 1) throw new ErrorNegocio("El próximo número no puede pasar del final del rango", 400);
+        siguiente = b.siguiente;
+      }
+      if (b.venceEn !== undefined && b.venceEn !== f.vence) {
+        const fe = await c.query(
+          "SELECT to_char(to_date($1::text, 'YYYY-MM-DD'), 'YYYY-MM-DD') = $1::text AS valida, to_date($1::text, 'YYYY-MM-DD') >= CURRENT_DATE AS vigente", [b.venceEn]);
+        if (!fe.rows[0]?.valida || !fe.rows[0]?.vigente) throw new ErrorNegocio("Fecha de vencimiento inválida o vencida", 400);
+      }
+      if (desde !== desde0 || hasta !== hasta0) {
+        const choque = await c.query(
+          `SELECT r.id FROM facturacion_rangos_ncf r JOIN sucursales s ON s.id=r.sucursal_id
+            WHERE s.empresa_id=$1 AND r.tipo=$2 AND r.id<>$5 AND r.desde <= $4 AND r.hasta >= $3 LIMIT 1`,
+          [empresaDe(req), f.tipo, desde, hasta, id]);
+        if (choque.rowCount) throw new ErrorNegocio("El rango se superpone con uno ya registrado", 409);
+      }
+      await c.query(
+        `UPDATE facturacion_rangos_ncf SET desde=$2, hasta=$3, siguiente=$4, vence_en=$5, activo=$6 WHERE id=$1`,
+        [id, desde, hasta, siguiente, b.venceEn ?? f.vence, b.activo ?? f.activo]);
+    });
+    return { ok: true };
   });
 
   app.patch("/central/fiscal/ncf/rangos/:id/estado", async (req) => {
