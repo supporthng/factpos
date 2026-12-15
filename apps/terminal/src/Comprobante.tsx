@@ -28,6 +28,11 @@ export const tipoInicial = (f?: { sinComprobante?: boolean; consumoNcf?: boolean
 export const familiaDe = (t: TipoComprobante): FamiliaComprobante => (t.startsWith("E") ? "ECF" : t.startsWith("B") ? "NCF" : "SIN");
 /** Todo e-CF y NCF exige cliente con RNC o cédula y nombre (solo «Sin comprobante» vende a «Mostrador») */
 export const requiereDocumento = (t: TipoComprobante) => t !== "SIN";
+/** Consumo final (E32 y B02) menor de RD$250,000: se factura a CLIENTE GENERICO, sin RNC ni cédula (el comprador va en blanco). Si el cliente quiere su factura, se le pone su RNC o cédula. */
+export const LIMITE_CONSUMO_SIN_IDENTIFICAR = 250_000;
+/** ¿La caja debe exigir RNC o cédula del cliente para cobrar? Crédito fiscal, régimen especial, gubernamental y exportaciones, siempre; consumo solo desde RD$250,000. */
+export const exigeDocumento = (t: TipoComprobante, total: string | number): boolean =>
+  t === "SIN" ? false : t === "E32" || t === "B02" ? Number(total) >= LIMITE_CONSUMO_SIN_IDENTIFICAR : true;
 export const tieneDocumentoFiscal = (c: Cliente | null) => !!c && ["RNC", "CEDULA"].includes(c.tipoDocumento) && !!c.documento;
 
 /** Primero la familia (e-CF · NCF · Sin comprobante) y, debajo, el tipo dentro de ella. */
