@@ -57,7 +57,7 @@ import { AbrirGaveta, AjustesTerminal, CambiarPrecio, ConfirmarCancelar, Cotizac
 import type { MetodoPago } from "./Cobro";
 import { PanelPedidos, type PedidoDetalle } from "./Pedidos";
 import { PanelPorCobrar } from "./PorCobrar";
-import { requiereDocumento, tieneDocumentoFiscal, type TipoComprobante } from "./Comprobante";
+import { requiereDocumento, tieneDocumentoFiscal, tipoInicial, type TipoComprobante } from "./Comprobante";
 
 export interface Cliente {
   id: string; nombre: string; tipoDocumento: string; documento: string | null; telefono: string | null;
@@ -105,7 +105,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
       .then((d) => setVersionApp(versionCliente(String(d.version ?? "")))).catch(() => {});
   }, [ajustes.servidor]);
   /** Tipo de comprobante de esta venta (Consumo por defecto) */
-  const [tipoComp, setTipoComp] = useState<TipoComprobante>(config.funciones?.sinComprobante ? "SIN" : "E32");
+  const [tipoComp, setTipoComp] = useState<TipoComprobante>(tipoInicial(config.funciones));
   const volverACobro = useRef(false);
   /** El cajero cerró la búsqueda de cliente sin elegir: al volver al cobro no se abre otra vez sola (sería imposible cerrarla) */
   const clienteOmitido = useRef(false);
@@ -441,7 +441,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
     setSel((s) => Math.min(s, lineas.length - 2));
   };
   const nuevaVenta = () => {
-    setPedidoActivo(null); setCuentaActiva(null); setTipoComp(config.funciones?.sinComprobante ? "SIN" : "E32");
+    setPedidoActivo(null); setCuentaActiva(null); setTipoComp(tipoInicial(config.funciones));
     setLineas([]); setSel(-1); setCliente(null); setCupon(null); setAprobacion(null); setNotas(""); setMetodo("EFECTIVO"); avisadas.current = new Set();
   };
 

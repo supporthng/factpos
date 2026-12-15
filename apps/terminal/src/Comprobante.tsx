@@ -23,6 +23,8 @@ export const FAMILIAS: { id: FamiliaComprobante; titulo: string; prefijo: string
   { id: "SIN", titulo: "Sin comprobante", prefijo: "FI-", detalle: "Factura interna, sin valor fiscal", tipos: [] },
 ];
 
+/** Comprobante con el que arranca cada venta: «Sin comprobante» si Seguridad lo habilita; si no, B02 si el negocio lo eligió, y E32 como siempre. */
+export const tipoInicial = (f?: { sinComprobante?: boolean; consumoNcf?: boolean }): TipoComprobante => (f?.sinComprobante ? "SIN" : f?.consumoNcf ? "B02" : "E32");
 export const familiaDe = (t: TipoComprobante): FamiliaComprobante => (t.startsWith("E") ? "ECF" : t.startsWith("B") ? "NCF" : "SIN");
 /** Todo e-CF y NCF exige cliente con RNC o cédula y nombre (solo «Sin comprobante» vende a «Mostrador») */
 export const requiereDocumento = (t: TipoComprobante) => t !== "SIN";
