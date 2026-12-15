@@ -131,3 +131,37 @@ ${f ? `<div class="fiscal">${qr ? `<img src="${qr}" alt="QR">` : ""}<div><b>e-NC
 }
 
 export { rd };
+
+export interface ReportePdf {
+  titulo: string;
+  /** Líneas debajo del título: período, sucursal, filtros */
+  filtros: string[];
+  columnas: { titulo: string; der?: boolean }[];
+  filas: string[][];
+  /** Totales del período: [«Total», «RD$ 1,000.00»] */
+  totales?: [string, string][];
+}
+
+/** Reporte a PDF: se abre la ventana de impresión en horizontal y se elige «Guardar como PDF» (igual que las facturas y cotizaciones). */
+export async function imprimirReporte(r: ReportePdf, sucursalId?: string | null) {
+  const e = await empresaParaImprimir(sucursalId);
+  const ahora = new Date().toLocaleString("es-DO", { dateStyle: "short", timeStyle: "short" });
+  const encabezado = r.columnas.map((c) => `<th${c.der ? ' class="d"' : ""}>${esc(c.titulo)}</th>`).join("");
+  const cuerpo = r.filas.map((f) => `<tr>${f.map((v, i) => `<td${r.columnas[i]?.der ? ' class="d"' : ""}>${esc(v)}</td>`).join("")}</tr>`).join("");
+  await imprimirHtml(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(r.titulo)}</title><style>
+    @page { size: letter landscape; margin: 10mm; }
+    body { font: 10px/1.35 system-ui, Arial, sans-serif; color: #1c2321; margin: 0; }
+    h1 { font-size: 16px; margin: 0 0 2px; } .emp { font-size: 11px; font-weight: 600; } .suave { color: #5b6662; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th { text-align: left; background: #eef1ef; border-bottom: 1.5px solid #8a948f; padding: 4px 5px; font-size: 9px; text-transform: uppercase; letter-spacing: .03em; }
+    td { border-bottom: 1px solid #dfe4e1; padding: 3px 5px; } .d { text-align: right; font-variant-numeric: tabular-nums; }
+    thead { display: table-header-group; } tr { break-inside: avoid; }
+    .tot { margin-top: 10px; display: flex; gap: 22px; justify-content: flex-end; font-size: 11px; } .tot b { font-size: 12px; }
+  </style></head><body>
+    <div class="emp">${esc(e.razonSocial || e.nombre || "")}${e.rnc ? ` · RNC ${esc(e.rnc)}` : ""}</div>
+    <h1>${esc(r.titulo)}</h1>
+    <div class="suave">${r.filtros.map(esc).join(" · ")}${r.filtros.length ? " · " : ""}Generado ${esc(ahora)} · ${r.filas.length} ${r.filas.length === 1 ? "fila" : "filas"}</div>
+    <table><thead><tr>${encabezado}</tr></thead><tbody>${cuerpo}</tbody></table>
+    ${r.totales?.length ? `<div class="tot">${r.totales.map(([k, v]) => `<span>${esc(k)}: <b>${esc(v)}</b></span>`).join("")}</div>` : ""}
+  </body></html>`);
+}
