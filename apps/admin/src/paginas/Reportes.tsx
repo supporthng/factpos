@@ -2,6 +2,42 @@ import { useState } from "react";
 import { descargarCsv, rd, num, hoy } from "../api";
 import { Aviso, Encabezado, SelectorSucursal, Tabla, useDatos } from "../ui";
 
+/** Familias y tipos del reporte «Ventas por tipo de comprobante» (E = e-CF, B = NCF serie B, FI- = sin comprobante). */
+const FAMILIAS_COMP = [{ id: "E", titulo: "e-CF electrónico (E)" }, { id: "B", titulo: "NCF serie B (B)" }, { id: "FI-", titulo: "Sin comprobante (FI-)" }];
+const TIPOS_COMP = [
+  { id: "E31", familia: "E", titulo: "E31 · Crédito fiscal electrónico" }, { id: "E32", familia: "E", titulo: "E32 · Consumo electrónico" },
+  { id: "B01", familia: "B", titulo: "B01 · Crédito fiscal" }, { id: "B02", familia: "B", titulo: "B02 · Consumo" },
+  { id: "B14", familia: "B", titulo: "B14 · Régimen especial" }, { id: "B15", familia: "B", titulo: "B15 · Gubernamental" }, { id: "B16", familia: "B", titulo: "B16 · Exportaciones" },
+  { id: "SIN", familia: "FI-", titulo: "Sin comprobante (factura interna)" },
+];
+
+/** Un renglón por tipo de comprobante con lo vendido en el período (las anulaciones y notas de crédito ya vienen restando). */
+function ResumenPorTipo({ filas }: { filas: Record<string, any>[] }) {
+  const por = new Map<string, { facturas: number; anuladas: number; subtotal: number; itbis: number; total: number }>();
+  for (const f of filas) {
+    const a = por.get(f.tipo) ?? { facturas: 0, anuladas: 0, subtotal: 0, itbis: 0, total: 0 };
+    a.facturas += Number(f.facturas ?? 0); a.anuladas += Number(f.anuladas ?? 0);
+    a.subtotal += Number(f.subtotal ?? 0); a.itbis += Number(f.itbis ?? 0); a.total += Number(f.venta_total ?? 0);
+    por.set(f.tipo, a);
+  }
+  const orden = TIPOS_COMP.map((t) => t.id);
+  const pos = (t: string) => { const i = orden.indexOf(t); return i < 0 ? 99 : i; };
+  const lista = [...por.entries()].sort((x, y) => pos(x[0]) - pos(y[0]));
+  return (
+    <div className="panel" style={{ marginBottom: 12 }}>
+      <h3 style={{ marginTop: 0 }}>Resumen por tipo</h3>
+      <Tabla filas={lista} clave={([t]) => t} columnas={[
+        { titulo: "Tipo", valor: ([t]) => TIPOS_COMP.find((x) => x.id === t)?.titulo ?? t },
+        { titulo: "Facturas", valor: ([, a]) => num(a.facturas), der: true },
+        { titulo: "Anuladas", valor: ([, a]) => num(a.anuladas), der: true },
+        { titulo: "Subtotal", valor: ([, a]) => rd(a.subtotal), der: true },
+        { titulo: "ITBIS", valor: ([, a]) => rd(a.itbis), der: true },
+        { titulo: "Total", valor: ([, a]) => rd(a.total), der: true },
+      ]} />
+    </div>
+  );
+}
+
 type Rep = { id: string; titulo: string; grupo: string; desc: string; fechas?: boolean; porProducto?: boolean };
 const REPORTES: Rep[] = [
   { id: "ventas-sucursal", titulo: "Ventas por sucursal", grupo: "Ventas", fechas: true, desc: "Cuánto vendió cada sucursal en el período: facturas, descuentos, ITBIS y total." },
@@ -80,10 +116,13 @@ export function Reportes() {
   const [hasta, setHasta] = useState(r1);
   const [producto, setProducto] = useState("");
   const [agrupar, setAgrupar] = useState<"dia" | "mes">("dia");
+  const [familia, setFamilia] = useState("");
+  const [tipoComp, setTipoComp] = useState("");
   const def = REPORTES.find((r) => r.id === rep)!;
   const params = new URLSearchParams({
     ...(sucursalId ? { sucursalId } : {}),
     ...(def.fechas ? { desde, hasta } : {}),
+    ...(rep === "ventas-comprobante" ? { ...(familia ? { familia } : {}), ...(tipoComp ? { tipo: tipoComp } : {}) } : {}),
     ...(def.porProducto ? { agrupar, ...(producto.trim() ? { producto: producto.trim() } : {}) } : {}),
   });
   const ruta = `/central/reportes/${rep}?${params}`;
@@ -149,6 +188,18 @@ export function Reportes() {
               <label className="rp-campo"><span>Desde</span><input type="date" value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} /></label>
               <label className="rp-campo"><span>Hasta</span><input type="date" value={hasta} min={desde} onChange={(e) => setHasta(e.target.value)} /></label>
             </>}
+            {rep === "ventas-comprobante" && <>
+              <label className="rp-campo"><span>Comprobante</span>
+                <select value={familia} onChange={(e) => { setFamilia(e.target.value); setTipoComp(""); }}>
+                  <option value="">Todos</option>
+                  {FAMILIAS_COMP.map((f) => <option key={f.id} value={f.id}>{f.titulo}</option>)}
+                </select></label>
+              <label className="rp-campo"><span>Tipo</span>
+                <select value={tipoComp} onChange={(e) => setTipoComp(e.target.value)}>
+                  <option value="">Todos los tipos</option>
+                  {TIPOS_COMP.filter((t) => !familia || t.familia === familia).map((t) => <option key={t.id} value={t.id}>{t.titulo}</option>)}
+                </select></label>
+            </>}
             {def.porProducto && <>
               <label className="rp-campo"><span>Producto (nombre o SKU)</span><input type="search" placeholder="Todos los productos" value={producto} onChange={(e) => setProducto(e.target.value)} /></label>
               <div className="rp-campo"><span>Agrupar por</span>
@@ -168,6 +219,7 @@ export function Reportes() {
               ))}
             </div>
           )}
+          {rep === "ventas-comprobante" && filas.length > 0 && <ResumenPorTipo filas={filas} />}
           {filas.length > 0 && (
             <div className="rp-barra">
               <input type="search" placeholder="Filtrar los resultados…" value={buscarFila} onChange={(e) => setBuscarFila(e.target.value)} aria-label="Filtrar los resultados" />

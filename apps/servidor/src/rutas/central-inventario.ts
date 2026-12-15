@@ -604,7 +604,8 @@ export async function rutasCentralInventario(app: FastifyInstance) {
     if (!def) throw new ErrorNegocio("Reporte no existe", 404);
     const f = z
       .object({ sucursalId: uuid.optional(), desde: fecha.optional(), hasta: fecha.optional(), formato: z.enum(["json", "csv"]).default("json"),
-        producto: z.string().trim().max(80).optional(), agrupar: z.enum(["dia", "mes"]).default("dia") })
+        producto: z.string().trim().max(80).optional(), agrupar: z.enum(["dia", "mes"]).default("dia"),
+        familia: z.enum(["E", "B", "FI-"]).optional(), tipo: z.enum(["E31", "E32", "B01", "B02", "B14", "B15", "B16", "SIN"]).optional() })
       .parse(req.query);
 
     const cond: string[] = [];
@@ -625,6 +626,12 @@ export async function rutasCentralInventario(app: FastifyInstance) {
     if (def.empresa) { params.push(empresaDe(req)); cond.push(`empresa_id = $${params.length}`); }
     if (def.fecha && f.desde) { params.push(f.desde); cond.push(`fecha >= $${params.length}::date`); }
     if (def.fecha && f.hasta) { params.push(f.hasta); cond.push(`fecha <= $${params.length}::date`); }
+
+    // Ventas por tipo de comprobante: filtrar por familia (e-CF, NCF serie B, sin comprobante) y por tipo
+    if (nombre === "ventas-comprobante") {
+      if (f.familia) { params.push(f.familia); cond.push(`prefijo = $${params.length}`); }
+      if (f.tipo) { params.push(f.tipo); cond.push(`tipo = $${params.length}`); }
+    }
 
     if (nombre === "mas-vendidos") {
       const v = await pool.query(
