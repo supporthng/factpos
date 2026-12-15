@@ -1,4 +1,4 @@
-import { SelectorComprobante, ClienteFiscalRapido, requiereDocumento, tieneDocumentoFiscal, type TipoComprobante } from "./Comprobante";
+import { SelectorComprobante, ClienteFiscalRapido, exigeDocumento, tieneDocumentoFiscal, type TipoComprobante } from "./Comprobante";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Decimal } from "decimal.js";
 import type { Cupon } from "@factpos/compartido";
@@ -129,14 +129,15 @@ export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, pro
     if (n(credito).gt(0) && !cliente) return "Para vender a crédito seleccione un cliente (F4)";
     if (n(credito).gt(0) && !aprobCredito) return "La venta a crédito necesita la aprobación de un supervisor";
     if (!sinLimiteCredito && n(credito).gt(disponibleCredito)) return `Crédito disponible: ${rd(disponibleCredito.toFixed(2))}`;
-    if (!sinServidor && requiereDocumento(tipoFactura) && !tieneDocumentoFiscal(cliente)) return "El e-CF y el NCF requieren cliente con RNC o cédula y nombre";
+    if (!sinServidor && exigeDocumento(tipoFactura, total) && !tieneDocumentoFiscal(cliente))
+      return tipoFactura === "E32" || tipoFactura === "B02" ? "El consumo desde RD$250,000 requiere cliente con RNC o cédula y nombre" : "Este comprobante requiere cliente con RNC o cédula y nombre";
     return "";
   }, [masTarjetas, otros, efectivo, recibido, cambio, credito, cliente, sinLimiteCredito, aprobCredito, tipoFactura, total, tarjeta, refTarjeta, sinServidor, motivoNoContingencia]);
   // e-CF y NCF exigen cliente: si falta, se abre sola la ventana de clientes (al elegirlos y al abrir el cobro)
-  const pedirCliente = () => { if (!sinServidor && requiereDocumento(tipoFactura) && !tieneDocumentoFiscal(cliente)) onBuscarCliente(); };
+  const pedirCliente = () => { if (!sinServidor && exigeDocumento(tipoFactura, total) && !tieneDocumentoFiscal(cliente)) onBuscarCliente(); };
   const pidioCliente = useRef(false);
   useEffect(() => { if (pidioCliente.current) return; pidioCliente.current = true; if (pedirClienteAlAbrir) pedirCliente(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const elegirTipo = (t: TipoComprobante) => { onTipo(t); if (t !== "SIN" && !sinServidor && !tieneDocumentoFiscal(cliente)) onBuscarCliente(); };
+  const elegirTipo = (t: TipoComprobante) => { onTipo(t); if (!sinServidor && exigeDocumento(t, total) && !tieneDocumentoFiscal(cliente)) onBuscarCliente(); };
 
   const cobrar = async () => {
     if (error || enviando) return;
@@ -315,7 +316,7 @@ export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, pro
                 <span>{cliente ? <><b>{cliente.nombre}</b>{cliente.documento && <> · {cliente.documento}</>}</> : <b>CLIENTE GENERICO</b>}</span>
                 {!sinServidor && <button className="boton chico" onClick={onBuscarCliente}>{cliente ? "Cambiar" : "Buscar / crear"}</button>}
               </div>
-              {!sinServidor && requiereDocumento(tipoFactura) && !tieneDocumentoFiscal(cliente) && (
+              {!sinServidor && exigeDocumento(tipoFactura, total) && !tieneDocumentoFiscal(cliente) && (
                 <ClienteFiscalRapido ajustes={ajustes} usuario={usuario} onCliente={onCliente} onManual={onBuscarCliente} />
               )}
             </div>
