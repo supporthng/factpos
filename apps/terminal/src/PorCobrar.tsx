@@ -158,7 +158,8 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar, text
           <div className="pc-lista">
             {conOrigen && (
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
-                {([["TODAS", "Todas"], ...ORIGENES] as [Origen | "TODAS", string][]).map(([k, t]) => {
+                {([["TODAS", "Todas"], ...ORIGENES] as [Origen | "TODAS", string][]).filter(([k]) => k === "TODAS" || k === filtro || lista.some((p) => (p.origen ?? "VENDEDOR") === k)).map(([k, t]) => {
+                  // Cada negocio ve solo los orígenes que tiene en la cola: un supermercado no ve «AutoPaint» ni «Taller»
                   const n = k === "TODAS" ? lista.length : lista.filter((p) => (p.origen ?? "VENDEDOR") === k).length;
                   return <button key={k} className={"boton" + (filtro === k ? " primario" : "")} style={{ padding: "4px 10px" }} onClick={() => setFiltro(k)}>{t} {n}</button>;
                 })}

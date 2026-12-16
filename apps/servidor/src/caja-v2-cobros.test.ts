@@ -33,4 +33,7 @@ describe("Caja v2 · solo cobros", () => {
     expect(cobros).toContain("conOrigen");
     expect(leer("../../terminal/src/Venta.tsx")).not.toContain("conOrigen");
   });
+  it("la cola solo muestra los orígenes que el negocio tiene (no mezcla tipos de negocio)", () => {
+    expect(leer("../../terminal/src/PorCobrar.tsx")).toContain('lista.some((p) => (p.origen ?? "VENDEDOR") === k)');
+  });
 });
