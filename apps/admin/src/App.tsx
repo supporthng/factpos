@@ -44,6 +44,8 @@ const Comisiones = lazy(() => import("./paginas/Comisiones").then((m) => ({ defa
 const Cobranza = lazy(() => import("./paginas/Cobranza").then((m) => ({ default: m.Cobranza })));
 const RutasCobro = lazy(() => import("./paginas/RutasCobro").then((m) => ({ default: m.RutasCobro })));
 const AutoPaintVehiculos = lazy(() => import("./paginas/AutoPaintVehiculos").then((m) => ({ default: m.AutoPaintVehiculos })));
+const AutoPaintCotizaciones = lazy(() => import("./paginas/AutoPaintCotizaciones").then((m) => ({ default: m.AutoPaintCotizaciones })));
+const AutoPaintOrdenes = lazy(() => import("./paginas/AutoPaintOrdenes").then((m) => ({ default: m.AutoPaintOrdenes })));
 const AutoPaintRecepcion = lazy(() => import("./paginas/AutoPaintRecepcion").then((m) => ({ default: m.AutoPaintRecepcion })));
 const ServicioTecnico = lazy(() => import("./paginas/ServicioTecnico").then((m) => ({ default: m.ServicioTecnico })));
 const Boutique = lazy(() => import("./paginas/Boutique").then((m) => ({ default: m.Boutique })));
@@ -135,6 +137,8 @@ const SECCIONES = [
   { id: "lavado", titulo: "Lavado de vehículos", grupo: "Ventas", C: Lavado, i: "ticket", p: ["admin.lavado"] },
   { id: "salon", titulo: "Citas y servicios", grupo: "Ventas", C: Salon, i: "ticket", p: ["admin.salon"] },
   { id: "ap-recepcion", titulo: "Recepción de vehículos", grupo: "Ventas", C: AutoPaintRecepcion, i: "ticket", p: ["admin.autopaint"] },
+  { id: "ap-cotizaciones", titulo: "Cotizaciones de taller", grupo: "Ventas", C: AutoPaintCotizaciones, i: "ticket", p: ["admin.autopaint"] },
+  { id: "ap-ordenes", titulo: "Tablero de producción", grupo: "Ventas", C: AutoPaintOrdenes, i: "resumen", p: ["admin.autopaint"] },
   { id: "ap-vehiculos", titulo: "Vehículos", grupo: "Ventas", C: AutoPaintVehiculos, i: "clientes", p: ["admin.autopaint"] },
   { id: "servicio", titulo: "Servicio técnico", grupo: "Ventas", C: ServicioTecnico, i: "traspasos", p: ["admin.servicio"] },
   { id: "entregas", titulo: "Entregas", grupo: "Ventas", C: Entregas, i: "traspasos", p: ["admin.entregas"] },

@@ -24,6 +24,8 @@ export const SECCIONES_POR_TIPO: Readonly<Record<string, readonly TipoNegocio[]>
   // AutoPaint: talleres de desabolladura y pintura (cada pantalla se suma aquí cuando se construye)
   "ap-vehiculos": ["AUTOPAINT"],
   "ap-recepcion": ["AUTOPAINT"],
+  "ap-cotizaciones": ["AUTOPAINT"],
+  "ap-ordenes": ["AUTOPAINT"],
 };
 
 /** ¿Esta pantalla corresponde a ese tipo de negocio? Con el tipo todavía desconocido (cargando o sin conexión) no se esconde nada. */
