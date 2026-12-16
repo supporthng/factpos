@@ -25,8 +25,9 @@ const hora = (iso: string) => new Date(iso).toLocaleString("es-DO", { timeZone: 
 const cent = (v: string) => Math.round((Number(v) || 0) * 100);
 const dinero = (c: number) => (c / 100).toFixed(2);
 
-export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar }: {
+export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar, textoCerrar = "Cerrar" }: {
   ajustes: Ajustes; permitirSin: boolean; onCobrada: (v: VentaRegistrada) => void; onCerrar: () => void;
+  /** Texto del botón que sale de esta pantalla (la Caja v2 lo usa para ir a «Turno y cierre») */ textoCerrar?: string;
 }) {
   const ruta = `/cajas/${ajustes.cajaId}/por-cobrar`;
   const [lista, setLista] = useState<PorCobrarResumen[]>([]);
@@ -147,7 +148,7 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar }: {
   return (
     <Modal titulo="Por cobrar" onCerrar={onCerrar} ancho clase="por-cobrar">
       {msg && <p className="error">{msg}</p>}
-      {!lista.length ? <><p className="suave">No hay ventas esperando cobro en esta caja.</p><div className="fila-acciones"><button className="boton" onClick={onCerrar}>Cerrar</button></div></> : (
+      {!lista.length ? <><p className="suave">No hay ventas esperando cobro en esta caja.</p><div className="fila-acciones"><button className="boton" onClick={onCerrar}>{textoCerrar}</button></div></> : (
         <div className="pc-grid">
           <div className="pc-lista">
             {lista.map((p) => (
@@ -182,7 +183,7 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar }: {
                 <div className="fila-acciones">
                   <button className="boton" onClick={devolver}>Devolver sin cobrar</button>
                   <span className="flex" />
-                  <button className="boton" onClick={onCerrar}>Cerrar</button>
+                  <button className="boton" onClick={onCerrar}>{textoCerrar}</button>
                   <button className="boton primario" onClick={abrirCobro}>{detalle.plazos ? `Cobrar inicial ${rd(detalle.plazos.inicial)}` : `Cobrar ${rd(detalle.total)}`}</button>
                 </div>
               </>
