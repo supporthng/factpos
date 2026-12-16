@@ -35,7 +35,7 @@ const limpiar = (v: string) => v.replace(/[^\d.]/g, "");
 
 /** `soloEnviar`: pantalla del vendedor (terminal de ventas): arma la venta y la envía a una caja; no cobra ni emite comprobantes. */
 /** Factura que se copia para hacer otra igual (Duplicar): cliente, tipo, notas y líneas; los precios se vuelven a calcular con los de hoy. */
-export interface BaseDuplicada { tipo: string; notas: string | null; cliente: ClienteB | null; lineas: { presentacionId: string; nombre: string; cantidad: string; descuento: string }[] }
+export interface BaseDuplicada { tipo: string; notas: string | null; cliente: ClienteB | null; lineas: { presentacionId: string; nombre: string; cantidad: string; descuento: string; /** precio libre de la línea (solo con el permiso de precio libre); sin él se usa el de lista */ precio?: string }[]; /** motivo del precio libre que queda en auditoría */ motivoPrecio?: string }
 
 export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarDe }: { onCerrar: () => void; onCreada: (id: string) => void; soloEnviar?: boolean; duplicarDe?: BaseDuplicada }) {
   const base = soloEnviar ? "/central/ventas" : "/central/facturas";
@@ -55,7 +55,7 @@ export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarD
   const [busca, setBusca] = useState("");
   const [encontrados, setEncontrados] = useState<ClienteB[]>([]);
   const [tipo, setTipo] = useState(duplicarDe && TIPOS.some((x) => x.id === duplicarDe.tipo) ? duplicarDe.tipo : "E32");
-  const [lineas, setLineas] = useState<LineaF[]>(() => (duplicarDe?.lineas ?? []).map((l) => ({ clave: crypto.randomUUID(), presentacionId: l.presentacionId, nombre: l.nombre, cantidad: String(Number(l.cantidad)), descuento: Number(l.descuento) > 0 ? String(Number(l.descuento)) : "", precio: "", usaSeries: false, series: "" })));
+  const [lineas, setLineas] = useState<LineaF[]>(() => (duplicarDe?.lineas ?? []).map((l) => ({ clave: crypto.randomUUID(), presentacionId: l.presentacionId, nombre: l.nombre, cantidad: String(Number(l.cantidad)), descuento: Number(l.descuento) > 0 ? String(Number(l.descuento)) : "", precio: l.precio ?? "", usaSeries: false, series: "" })));
   const [cot, setCot] = useState<Cotizacion | null>(null);
   const [errCot, setErrCot] = useState("");
   const [pagos, setPagos] = useState<PagoF[]>([{ id: crypto.randomUUID(), forma: "EFECTIVO", monto: "", recibido: "", referencia: "" }]);
@@ -64,7 +64,7 @@ export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarD
   const [motivo, setMotivo] = useState("");
   const puedeDescuento = puede("venta.descuento");
   const puedeLibre = puede("venta.precio_libre");
-  const [motivoPrecio, setMotivoPrecio] = useState("");
+  const [motivoPrecio, setMotivoPrecio] = useState(duplicarDe?.motivoPrecio ?? "");
   // Farmacias: la receta se pide cuando el servidor avisa que hay un medicamento controlado o con receta
   const [receta, setReceta] = useState<{ paciente: string; medico: string; exequatur: string; fechaReceta: string } | null>(null);
   /** «cobrar» = se emite aquí mismo; «enviar» = se manda a una caja y allí se cobra (el comprobante sale al cobrar) */
