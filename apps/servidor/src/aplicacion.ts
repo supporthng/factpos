@@ -79,6 +79,8 @@ import { rutasCentralAutopaint } from "./rutas/central-autopaint.js";
 import { rutasCentralAutopaintOrdenes } from "./rutas/central-autopaint-ordenes.js";
 import { rutasCentralAutopaintMateriales } from "./rutas/central-autopaint-materiales.js";
 import { rutasCentralAutopaintEntrega } from "./rutas/central-autopaint-entrega.js";
+import { rutasCentralAutopaintFormulas } from "./rutas/central-autopaint-formulas.js";
+import { rutasCentralAutopaintInicio } from "./rutas/central-autopaint-inicio.js";
 import { rutasServicioPublico } from "./rutas/servicio-publico.js";
 import { rutasCentralFarmacia } from "./rutas/central-farmacia.js";
 import { rutasCentralGomera } from "./rutas/central-gomera.js";
@@ -362,6 +364,8 @@ export async function crearApp() {
     await app.register(rutasCentralAutopaintOrdenes);
     await app.register(rutasCentralAutopaintMateriales);
     await app.register(rutasCentralAutopaintEntrega);
+    await app.register(rutasCentralAutopaintFormulas);
+    await app.register(rutasCentralAutopaintInicio);
     await app.register(rutasServicioPublico);
     await app.register(rutasCentralFarmacia);
     await app.register(rutasCentralGomera);

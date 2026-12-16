@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, rd } from "../api";
 import { Aviso, Encabezado, Kpi, SelectorProducto, SelectorSucursal, Tabla, useDatos } from "../ui";
+import type { Formula } from "./AutoPaintFormulas";
 
 /**
  * AutoPaint · Materiales de la orden: la pintura, el barniz, la lija y todo lo que se gasta en un vehículo. Cada material registrado sale del inventario
@@ -36,6 +37,9 @@ function Orden({ id }: { id: string }) {
   const [sucursalId, setSucursalId] = useState("");
   const [productoId, setProductoId] = useState("");
   const [cantidad, setCantidad] = useState("");
+  const formulas = useDatos<Formula[]>("/central/autopaint/formulas");
+  const [formulaId, setFormulaId] = useState("");
+  const [ml, setMl] = useState("");
   const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" } | null>(null);
   const [k, setK] = useState<{ manoObra: string; repuestos: string; otros: string } | null>(null);
   const costos = k ?? datos?.costos ?? { manoObra: "0", repuestos: "0", otros: "0" };
@@ -44,6 +48,12 @@ function Orden({ id }: { id: string }) {
     if (!sucursalId || !productoId || !(Number(cantidad) > 0)) { setMsg({ t: "Elija la sucursal, el material y la cantidad", tipo: "error" }); return; }
     setMsg(null);
     try { await api(`/central/autopaint/ordenes/${id}/materiales`, { metodo: "POST", cuerpo: { sucursalId, productoId, cantidad: Number(cantidad) } }); setProductoId(""); setCantidad(""); setMsg({ t: "Material registrado y descontado del inventario", tipo: "ok" }); recargar(); }
+    catch (e) { setMsg({ t: (e as Error).message, tipo: "error" }); }
+  };
+  const preparar = async () => {
+    if (!sucursalId || !formulaId || !(Number(ml) > 0)) { setMsg({ t: "Elija la sucursal, la fórmula y los mililitros a preparar", tipo: "error" }); return; }
+    setMsg(null);
+    try { await api(`/central/autopaint/ordenes/${id}/formula`, { metodo: "POST", cuerpo: { sucursalId, formulaId, ml: Number(ml) } }); setMl(""); setMsg({ t: "Mezcla preparada: los componentes se descontaron del inventario", tipo: "ok" }); recargar(); }
     catch (e) { setMsg({ t: (e as Error).message, tipo: "error" }); }
   };
   const guardarCostos = async () => {
@@ -78,6 +88,17 @@ function Orden({ id }: { id: string }) {
             <label className="campo" style={{ width: 140 }}><span>Cantidad</span><input className="numero" inputMode="decimal" value={cantidad} onChange={(e) => setCantidad(decimal(e.target.value))} /></label>
             <button className="boton primario" onClick={agregar}>Agregar y descontar</button>
           </div>
+          <h3>Preparar mezcla de color</h3>
+          <div className="fila-acciones" style={{ alignItems: "end" }}>
+            <label className="campo"><span>Fórmula</span>
+              <select value={formulaId} onChange={(e) => setFormulaId(e.target.value)}>
+                <option value="">Elegir…</option>
+                {(formulas.datos ?? []).filter((f) => f.activa).map((f) => <option key={f.id} value={f.id}>{f.codigo} · {f.nombre}</option>)}
+              </select></label>
+            <label className="campo" style={{ width: 140 }}><span>Mililitros</span><input className="numero" inputMode="decimal" value={ml} onChange={(e) => setMl(decimal(e.target.value))} /></label>
+            <button className="boton primario" onClick={preparar}>Preparar y descontar</button>
+          </div>
+          <p className="suave pequeno">Usa la sucursal elegida arriba. Cada componente sale del inventario en proporción a lo que se prepara; si falta alguno, no sale nada.</p>
           <h3>Otros costos de la orden</h3>
           <div className="dos-col">
             {([["manoObra", "Mano de obra"], ["repuestos", "Repuestos"], ["otros", "Otros costos"]] as const).map(([key, t]) => (

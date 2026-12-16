@@ -28,6 +28,8 @@ export const SECCIONES_POR_TIPO: Readonly<Record<string, readonly TipoNegocio[]>
   "ap-ordenes": ["AUTOPAINT"],
   "ap-materiales": ["AUTOPAINT"],
   "ap-entrega": ["AUTOPAINT"],
+  "ap-inicio": ["AUTOPAINT"],
+  "ap-formulas": ["AUTOPAINT"],
   "ap-rentabilidad": ["AUTOPAINT"],
 };
 

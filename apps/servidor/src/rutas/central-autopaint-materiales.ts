@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { Decimal } from "decimal.js";
+import type { PoolClient } from "pg";
 import { uuidv7 } from "@factpos/compartido";
 import { pool, enTransaccion, ErrorNegocio } from "../db.js";
 import { almacenDe, crearAjuste } from "./central-inventario.js";
@@ -18,6 +19,29 @@ export function rentabilidad(ingreso: Decimal.Value, materiales: Decimal.Value, 
   const beneficio = new Decimal(ingreso).minus(costo);
   const margen = new Decimal(ingreso).gt(0) ? beneficio.div(ingreso).times(100).toDecimalPlaces(2) : new Decimal(0);
   return { costo: costo.toFixed(2), beneficio: beneficio.toFixed(2), margen: margen.toFixed(2) };
+}
+
+/** La orden de la empresa, abierta (no entregada), bloqueada para registrar en ella. */
+export async function ordenAbierta(c: PoolClient, id: string, empresaId: string) {
+  const o = (await c.query<{ etapa: string; numero: string }>("SELECT etapa, numero::text FROM ap_ordenes WHERE id = $1 AND empresa_id = $2 FOR UPDATE", [id, empresaId])).rows[0];
+  if (!o) throw new ErrorNegocio("Orden no encontrada", 404);
+  if (o.etapa === "ENTREGADO") throw new ErrorNegocio("La orden ya fue entregada", 409);
+  return o;
+}
+
+/** Saca un material del inventario de la sucursal como consumo interno (con existencia suficiente) y lo anota en la orden con el costo de ese momento. */
+export async function consumirMaterial(c: PoolClient, d: { ordenId: string; numero: string; empresaId: string; usuario: string; sucursalId: string; productoId: string; cantidad: Decimal; nota: string | null }) {
+  if (!(await c.query("SELECT 1 FROM sucursales WHERE id = $1 AND empresa_id = $2", [d.sucursalId, d.empresaId])).rowCount) throw new ErrorNegocio("Sucursal no válida");
+  if (!(await c.query("SELECT 1 FROM productos WHERE id = $1 AND empresa_id = $2", [d.productoId, d.empresaId])).rowCount) throw new ErrorNegocio("Producto no encontrado", 404);
+  const almacen = await almacenDe(c, d.sucursalId);
+  const hay = new Decimal((await c.query<{ cantidad: string }>("SELECT cantidad::text FROM existencias WHERE almacen_id = $1 AND producto_id = $2", [almacen, d.productoId])).rows[0]?.cantidad ?? 0);
+  if (hay.lt(d.cantidad)) throw new ErrorNegocio(`No hay existencia suficiente en el inventario (hay ${hay.toString()})`, 409);
+  const motivo = `AutoPaint OT-${d.numero.padStart(4, "0")}`;
+  const aj = await crearAjuste(c, { sucursalId: d.sucursalId, almacenId: almacen, usuarioId: d.usuario, motivo, origen: "MANUAL", lineas: [{ productoId: d.productoId, tipo: "CONSUMO_INTERNO", cantidad: d.cantidad.neg(), nota: motivo }] });
+  const costo = new Decimal(aj.valor).abs().div(d.cantidad).toDecimalPlaces(4);
+  await c.query(
+    `INSERT INTO ap_orden_materiales (id, orden_id, producto_id, sucursal_id, cantidad, costo_unitario, ajuste_id, nota, usuario_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [uuidv7(), d.ordenId, d.productoId, d.sucursalId, d.cantidad.toFixed(3), costo.toFixed(4), aj.id, d.nota || null, d.usuario]);
 }
 
 export async function rutasCentralAutopaintMateriales(app: FastifyInstance) {
@@ -45,22 +69,8 @@ export async function rutasCentralAutopaintMateriales(app: FastifyInstance) {
     const e = empresaDe(req);
     const usuario = uuid.parse(req.headers["x-usuario-id"]);
     await enTransaccion(async (c) => {
-      const o = (await c.query<{ etapa: string; numero: string }>("SELECT etapa, numero::text FROM ap_ordenes WHERE id = $1 AND empresa_id = $2 FOR UPDATE", [id, e])).rows[0];
-      if (!o) throw new ErrorNegocio("Orden no encontrada", 404);
-      if (o.etapa === "ENTREGADO") throw new ErrorNegocio("La orden ya fue entregada", 409);
-      if (!(await c.query("SELECT 1 FROM sucursales WHERE id = $1 AND empresa_id = $2", [b.sucursalId, e])).rowCount) throw new ErrorNegocio("Sucursal no válida");
-      if (!(await c.query("SELECT 1 FROM productos WHERE id = $1 AND empresa_id = $2", [b.productoId, e])).rowCount) throw new ErrorNegocio("Producto no encontrado", 404);
-      const almacen = await almacenDe(c, b.sucursalId);
-      const hay = new Decimal((await c.query<{ cantidad: string }>("SELECT cantidad::text FROM existencias WHERE almacen_id = $1 AND producto_id = $2", [almacen, b.productoId])).rows[0]?.cantidad ?? 0);
-      if (hay.lt(b.cantidad)) throw new ErrorNegocio(`No hay existencia suficiente en el inventario (hay ${hay.toString()})`, 409);
-      const aj = await crearAjuste(c, {
-        sucursalId: b.sucursalId, almacenId: almacen, usuarioId: usuario, motivo: `AutoPaint OT-${o.numero.padStart(4, "0")}`, origen: "MANUAL",
-        lineas: [{ productoId: b.productoId, tipo: "CONSUMO_INTERNO", cantidad: new Decimal(b.cantidad).neg(), nota: `AutoPaint OT-${o.numero.padStart(4, "0")}` }],
-      });
-      const costo = new Decimal(aj.valor).abs().div(b.cantidad).toDecimalPlaces(4);
-      await c.query(
-        `INSERT INTO ap_orden_materiales (id, orden_id, producto_id, sucursal_id, cantidad, costo_unitario, ajuste_id, nota, usuario_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [uuidv7(), id, b.productoId, b.sucursalId, b.cantidad, costo.toFixed(4), aj.id, b.nota || null, usuario]);
+      const o = await ordenAbierta(c, id, e);
+      await consumirMaterial(c, { ordenId: id, numero: o.numero, empresaId: e, usuario, sucursalId: b.sucursalId, productoId: b.productoId, cantidad: new Decimal(b.cantidad), nota: b.nota });
     });
     rep.code(201);
     return { ok: true };
