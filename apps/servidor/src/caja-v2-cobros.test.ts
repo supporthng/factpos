@@ -27,13 +27,13 @@ describe("Caja v2 · solo cobros", () => {
   });
   it("cada venta enviada puede llevar su origen y referencia; sin origen se muestra como Vendedor", () => {
     const sql = leer("../../../db/migrations/0191_por_cobrar_origen.sql");
-    for (const o of ["VENDEDOR", "TALLER", "AUTOPAINT", "DELIVERY"]) expect(sql).toContain(`'${o}'`);
-    expect(leer("./rutas/central-facturas.ts")).toContain('origen: z.enum(["VENDEDOR", "TALLER", "AUTOPAINT", "DELIVERY"]).optional()');
-    expect(leer("./rutas/por-cobrar.ts")).toContain("COALESCE(v.origen, 'VENDEDOR') AS origen");
+    expect(sql).not.toContain("IN ('"); // sin lista fija de tipos de negocio
+    expect(leer("./rutas/central-facturas.ts")).toContain("origen: z.string().trim().min(1).max(30).optional()");
+    expect(leer("./rutas/por-cobrar.ts")).toContain("COALESCE(v.origen, 'Vendedor') AS origen");
     expect(cobros).toContain("conOrigen");
     expect(leer("../../terminal/src/Venta.tsx")).not.toContain("conOrigen");
   });
   it("la cola solo muestra los orígenes que el negocio tiene (no mezcla tipos de negocio)", () => {
-    expect(leer("../../terminal/src/PorCobrar.tsx")).toContain('lista.some((p) => (p.origen ?? "VENDEDOR") === k)');
+    expect(leer("../../terminal/src/PorCobrar.tsx")).toContain("new Set(lista.map(origenDe))");
   });
 });

@@ -9,9 +9,10 @@ import type { VentaRegistrada } from "./Ticket";
  * el comprobante fiscal sale en este momento. Los precios y descuentos ya fueron autorizados al enviarla.
  */
 export interface PorCobrarResumen { id: string; numero: string; total: string; notas: string | null; creadaEn: string; cliente: string | null; vendedor: string | null; lineas: number; inicial?: string; aPlazos?: boolean; deApartado?: boolean; origen?: Origen; referencia?: string | null }
-export type Origen = "VENDEDOR" | "TALLER" | "AUTOPAINT" | "DELIVERY";
-export const ORIGENES: [Origen, string][] = [["VENDEDOR", "Vendedores"], ["AUTOPAINT", "AutoPaint"], ["TALLER", "Taller"], ["DELIVERY", "Delivery"]];
-const nombreOrigen = (o?: Origen) => ORIGENES.find(([k]) => k === (o ?? "VENDEDOR"))![1].replace("Vendedores", "Vendedor");
+/** El origen lo pone quien envía la venta (cada tipo de negocio con su nombre); sin origen es «Vendedor» */
+export type Origen = string;
+const origenDe = (p: { origen?: string | null }) => p.origen?.trim() || "Vendedor";
+const nombreOrigen = (o?: string | null) => o?.trim() || "Vendedor";
 interface Detalle {
   id: string; numero: string; notas: string | null; total: string; subtotal: string; descuento: string; itbis: string;
   cliente: { id: string; nombre: string; tipoDocumento: string; documento: string | null } | null;
@@ -35,7 +36,7 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar, text
 }) {
   const ruta = `/cajas/${ajustes.cajaId}/por-cobrar`;
   const [lista, setLista] = useState<PorCobrarResumen[]>([]);
-  const [filtro, setFiltro] = useState<Origen | "TODAS">("TODAS");
+  const [filtro, setFiltro] = useState<string>("TODAS");
   const [elegida, setElegida] = useState<string | null>(null);
   const [detalle, setDetalle] = useState<Detalle | null>(null);
   const [cobrando, setCobrando] = useState(false);
@@ -158,14 +159,14 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar, text
           <div className="pc-lista">
             {conOrigen && (
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
-                {([["TODAS", "Todas"], ...ORIGENES] as [Origen | "TODAS", string][]).filter(([k]) => k === "TODAS" || k === filtro || lista.some((p) => (p.origen ?? "VENDEDOR") === k)).map(([k, t]) => {
+                {["TODAS", ...Array.from(new Set(lista.map(origenDe)))].map((k) => {
                   // Cada negocio ve solo los orígenes que tiene en la cola: un supermercado no ve «AutoPaint» ni «Taller»
-                  const n = k === "TODAS" ? lista.length : lista.filter((p) => (p.origen ?? "VENDEDOR") === k).length;
-                  return <button key={k} className={"boton" + (filtro === k ? " primario" : "")} style={{ padding: "4px 10px" }} onClick={() => setFiltro(k)}>{t} {n}</button>;
+                  const n = k === "TODAS" ? lista.length : lista.filter((p) => origenDe(p) === k).length;
+                  return <button key={k} className={"boton" + (filtro === k ? " primario" : "")} style={{ padding: "4px 10px" }} onClick={() => setFiltro(k)}>{k === "TODAS" ? "Todas" : k} {n}</button>;
                 })}
               </div>
             )}
-            {lista.filter((p) => !conOrigen || filtro === "TODAS" || (p.origen ?? "VENDEDOR") === filtro).map((p) => (
+            {lista.filter((p) => !conOrigen || filtro === "TODAS" || origenDe(p) === filtro).map((p) => (
               <button key={p.id} className={"pc-fila" + (p.id === elegida ? " activa" : "")} onClick={() => setElegida(p.id)}>
                 <span><b>#{p.numero}</b> · {p.cliente ?? "Consumidor final"}{p.aPlazos && <span className="suave"> · a plazos</span>}{p.deApartado && <span className="suave"> · apartado</span>}</span>
                 <span className="suave" style={conOrigen ? { whiteSpace: "normal", overflowWrap: "anywhere" } : undefined}>{conOrigen && <b>{nombreOrigen(p.origen)}{p.referencia ? ` · ${p.referencia}` : ""} · </b>}{p.vendedor ?? ""} · {hora(p.creadaEn)} · {p.lineas} {p.lineas === 1 ? "línea" : "líneas"}</span>

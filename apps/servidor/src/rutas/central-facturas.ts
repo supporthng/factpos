@@ -354,7 +354,7 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       /** Mueblería: la venta nace de un apartado. Lo ya abonado entra como pago previo; los productos son los del apartado. */
       apartadoId: uuid.optional(),
       /** Caja v2: de dónde viene la venta y su referencia (orden y placa, por ejemplo) */
-      origen: z.enum(["VENDEDOR", "TALLER", "AUTOPAINT", "DELIVERY"]).optional(), referencia: z.string().trim().max(80).optional(),
+      origen: z.string().trim().min(1).max(30).optional(), referencia: z.string().trim().max(80).optional(),
       motivoDescuento: z.string().trim().max(200).optional(), motivoPrecio: z.string().trim().max(200).optional(),
       financiamiento: FinanciamientoSchema.optional(),
       /** Farmacias: la receta se pide en el mostrador y viaja con la venta; la caja solo cobra */
