@@ -64,6 +64,7 @@ const TIPOS: [string, string][] = [
   ["COMIDA_RAPIDA", "Comida rápida"],
   ["MUEBLERIA", "Mueblería y electrodomésticos (venta a plazos, apartados y entregas)"],
   ["FARMACIA", "Farmacia (vencimientos, ubicación en tramería y venta con receta)"],
+  ["AUTOPAINT", "AutoPaint (taller de desabolladura y pintura: recepción, órdenes y materiales)"],
 ];
 
 /** El tipo de negocio lo fijan la instalación y la licencia: aquí solo se muestra. */

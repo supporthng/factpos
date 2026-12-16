@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { esFarmacia, esMuebleria, esNegocioDeMesas, TIPOS_NEGOCIO } from "./tipo-negocio.js";
+import { esAutoPaint, esFarmacia, esMuebleria, esNegocioDeMesas, TIPOS_NEGOCIO } from "./tipo-negocio.js";
 
 describe("tipo de negocio", () => {
   it("los de mesas usan cuentas abiertas; la tienda y la mueblería no", () => {
@@ -15,5 +15,11 @@ describe("tipo de negocio", () => {
     expect(esFarmacia("FARMACIA")).toBe(true);
     expect(esFarmacia("TIENDA")).toBe(false);
     expect(esNegocioDeMesas("FARMACIA")).toBe(false);
+  });
+  it("solo AUTOPAINT es AutoPaint y no usa mesas", () => {
+    expect(esAutoPaint("AUTOPAINT")).toBe(true);
+    for (const t of ["TIENDA", "MUEBLERIA", "FARMACIA", "TALLER", "", null, undefined]) expect(esAutoPaint(t)).toBe(false);
+    expect(esNegocioDeMesas("AUTOPAINT")).toBe(false);
+    expect(TIPOS_NEGOCIO).toContain("AUTOPAINT");
   });
 });

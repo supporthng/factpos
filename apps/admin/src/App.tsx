@@ -43,6 +43,8 @@ const RecibosIngreso = lazy(() => import("./paginas/RecibosIngreso").then((m) =>
 const Comisiones = lazy(() => import("./paginas/Comisiones").then((m) => ({ default: m.Comisiones })));
 const Cobranza = lazy(() => import("./paginas/Cobranza").then((m) => ({ default: m.Cobranza })));
 const RutasCobro = lazy(() => import("./paginas/RutasCobro").then((m) => ({ default: m.RutasCobro })));
+const AutoPaintVehiculos = lazy(() => import("./paginas/AutoPaintVehiculos").then((m) => ({ default: m.AutoPaintVehiculos })));
+const AutoPaintRecepcion = lazy(() => import("./paginas/AutoPaintRecepcion").then((m) => ({ default: m.AutoPaintRecepcion })));
 const ServicioTecnico = lazy(() => import("./paginas/ServicioTecnico").then((m) => ({ default: m.ServicioTecnico })));
 const Boutique = lazy(() => import("./paginas/Boutique").then((m) => ({ default: m.Boutique })));
 const Gomera = lazy(() => import("./paginas/Gomera").then((m) => ({ default: m.Gomera })));
@@ -132,6 +134,8 @@ const SECCIONES = [
   { id: "gomera", titulo: "Neumáticos", grupo: "Inventario", C: Gomera, i: "inventario", p: ["admin.inventario"] },
   { id: "lavado", titulo: "Lavado de vehículos", grupo: "Ventas", C: Lavado, i: "ticket", p: ["admin.lavado"] },
   { id: "salon", titulo: "Citas y servicios", grupo: "Ventas", C: Salon, i: "ticket", p: ["admin.salon"] },
+  { id: "ap-recepcion", titulo: "Recepción de vehículos", grupo: "Ventas", C: AutoPaintRecepcion, i: "ticket", p: ["admin.autopaint"] },
+  { id: "ap-vehiculos", titulo: "Vehículos", grupo: "Ventas", C: AutoPaintVehiculos, i: "clientes", p: ["admin.autopaint"] },
   { id: "servicio", titulo: "Servicio técnico", grupo: "Ventas", C: ServicioTecnico, i: "traspasos", p: ["admin.servicio"] },
   { id: "entregas", titulo: "Entregas", grupo: "Ventas", C: Entregas, i: "traspasos", p: ["admin.entregas"] },
   { id: "apartados", titulo: "Apartados", grupo: "Ventas", C: Apartados, i: "ticket", p: ["admin.apartados"] },
