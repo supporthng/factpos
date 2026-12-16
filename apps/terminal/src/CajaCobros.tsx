@@ -27,7 +27,7 @@ export function CajaCobros({ ajustes, config, usuario, turno, onSalir }: {
         <button className="boton" onClick={onSalir}>Salir</button>
       </header>
       {vista === "cola" && (
-        <PanelPorCobrar key={cobrados} ajustes={ajustes} permitirSin={!!config.funciones?.sinComprobante} textoCerrar="Turno y cierre"
+        <PanelPorCobrar key={cobrados} ajustes={ajustes} permitirSin={!!config.funciones?.sinComprobante} conOrigen textoCerrar="Turno y cierre"
           onCerrar={() => setVista("turno")}
           onCobrada={(r) => { setTicket(r); setCobrados((n) => n + 1); }} />
       )}

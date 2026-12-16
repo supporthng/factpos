@@ -25,4 +25,12 @@ describe("Caja v2 · solo cobros", () => {
     const sql = leer("../../../db/migrations/0190_modulo_cobros.sql");
     for (const m of ["MESAS", "LAVADO", "SALON", "GOMERA", "BOUTIQUE", "COBROS"]) expect(sql).toContain(`'${m}'`);
   });
+  it("cada venta enviada puede llevar su origen y referencia; sin origen se muestra como Vendedor", () => {
+    const sql = leer("../../../db/migrations/0191_por_cobrar_origen.sql");
+    for (const o of ["VENDEDOR", "TALLER", "AUTOPAINT", "DELIVERY"]) expect(sql).toContain(`'${o}'`);
+    expect(leer("../rutas/central-facturas.ts")).toContain('origen: z.enum(["VENDEDOR", "TALLER", "AUTOPAINT", "DELIVERY"]).optional()');
+    expect(leer("../rutas/por-cobrar.ts")).toContain("COALESCE(v.origen, 'VENDEDOR') AS origen");
+    expect(cobros).toContain("conOrigen");
+    expect(leer("../../terminal/src/Venta.tsx")).not.toContain("conOrigen");
+  });
 });
