@@ -14,7 +14,9 @@ interface Entrega {
   placa: string; marca: string; modelo: string; anio: number | null; propietario: string | null; cotizacion: string | null;
   subtotal: string | null; itbis: string | null; total: string | null; anticipo: string | null; itbisPct: string | null;
   items: { servicio: string; pieza: string | null; tipo: string; importe: string }[]; puntos: string[];
+  anticipoRecibido: string; saldo: string | null; anticipos: Anticipo[];
 }
+export interface Anticipo { id: string; monto: string; formaPago: string; referencia: string | null; fecha: string }
 const PUNTO: Record<string, string> = {
   pintura: "Pintura pareja, sin diferencia de tono", brillo: "Brillo y barniz sin gotas ni ojos de pescado", piezas: "Piezas montadas y bien ajustadas",
   luces: "Luces, sensores y molduras en su lugar", limpieza: "Vehículo lavado y limpio por dentro",
@@ -81,6 +83,7 @@ function Detalle({ id, onVolver }: { id: string; onVolver: () => void }) {
       tipo: "E32", cliente: null,
       notas: `AutoPaint OT-${e.numero.padStart(4, "0")} · ${e.placa} · ${e.marca} ${e.modelo}`,
       motivoPrecio: `Cotización COT-${(e.cotizacion ?? "").padStart(4, "0")} aprobada por el cliente`,
+      anticipo: Number(e.anticipoRecibido) > 0 && e.saldo ? { monto: e.anticipoRecibido, referencia: `Anticipo OT-${e.numero.padStart(4, "0")}`, saldo: e.saldo } : undefined,
       lineas: e.items.map((i) => ({ presentacionId: presentacion.id, nombre: `${i.servicio}${i.pieza ? ` · ${i.pieza}` : ""}`, cantidad: "1", descuento: "", precio: Number(i.importe).toFixed(2) })),
     };
     return <NuevaFactura duplicarDe={base} onCerrar={() => setCobrando(false)}
@@ -103,6 +106,7 @@ function Detalle({ id, onVolver }: { id: string; onVolver: () => void }) {
       ))}
       {!completa && <p className="suave pequeno">Falta completar el control de calidad para poder entregar.</p>}
       <label className="campo" style={{ maxWidth: 420 }}><span>Garantía de la pintura</span><input value={garantiaTxt} placeholder="Ej.: 6 meses o 10,000 km · piezas repintadas" onChange={(ev) => setGarantia(ev.target.value)} /></label>
+      <AnticiposOrden ordenId={id} editable={e.etapa !== "ENTREGADO"} onCambio={recargar} />
       <h3>Trabajos a cobrar</h3>
       {e.total ? (
         <>
@@ -110,7 +114,9 @@ function Detalle({ id, onVolver }: { id: string; onVolver: () => void }) {
           <div style={{ textAlign: "right" }}>
             <div>Subtotal <b>{rd(e.subtotal)}</b></div><div>ITBIS ({Number(e.itbisPct)} %) <b>{rd(e.itbis)}</b></div>
             <div style={{ fontSize: 20 }}>Total <b>{rd(e.total)}</b></div>
-            <div className="suave">Anticipo sugerido: {rd(e.anticipo)} (el anticipo recibido se cobra en la factura como un pago)</div>
+            <div className="suave">Anticipo sugerido: {rd(e.anticipo)}</div>
+            <div>Anticipo recibido <b>{rd(e.anticipoRecibido)}</b></div>
+            <div style={{ fontSize: 18 }}>Saldo a cobrar <b>{rd(e.saldo)}</b></div>
           </div>
         </>
       ) : <Aviso texto="Esta orden no viene de una cotización: no hay trabajos para facturar aquí." />}
@@ -121,6 +127,52 @@ function Detalle({ id, onVolver }: { id: string; onVolver: () => void }) {
         {!servicio && <button className="boton" onClick={crearServicio}>Preparar facturación (una sola vez)</button>}
         <button className="boton primario" disabled={!completa || !presentacion || !e.total || !precioLibre || e.etapa !== "LISTO"} onClick={iniciarCobro}>Cobrar y entregar</button>
       </div>
+    </>
+  );
+}
+
+const FORMA_ANTICIPO: Record<string, string> = { EFECTIVO: "Efectivo", TRANSFERENCIA: "Transferencia", TARJETA: "Tarjeta", CHEQUE: "Cheque" };
+
+/** Anticipos de una orden: lo que el cliente adelantó. Al cobrar, la factura lo descuenta como un pago ya recibido y solo se cobra el saldo. */
+export function AnticiposOrden({ ordenId, editable, onCambio }: { ordenId: string; editable: boolean; onCambio?: () => void }) {
+  const { datos, error, recargar } = useDatos<{ anticipos: Anticipo[]; recibido: string; formas: string[] }>(`/central/autopaint/ordenes/${ordenId}/anticipos`);
+  const [monto, setMonto] = useState("");
+  const [forma, setForma] = useState("EFECTIVO");
+  const [ref, setRef] = useState("");
+  const [msg, setMsg] = useState("");
+  const agregar = async () => {
+    const m = Number(monto);
+    if (!(m > 0)) { setMsg("Escriba el monto del anticipo"); return; }
+    setMsg("");
+    try { await api(`/central/autopaint/ordenes/${ordenId}/anticipos`, { metodo: "POST", cuerpo: { monto: m, formaPago: forma, referencia: ref.trim() || null } }); setMonto(""); setRef(""); recargar(); onCambio?.(); }
+    catch (er) { setMsg((er as Error).message); }
+  };
+  const anular = async (a: Anticipo) => {
+    if (!window.confirm(`¿Anular el anticipo de ${rd(a.monto)}?`)) return;
+    try { await api(`/central/autopaint/anticipos/${a.id}`, { metodo: "DELETE" }); recargar(); onCambio?.(); } catch (er) { setMsg((er as Error).message); }
+  };
+  return (
+    <>
+      <h3>Anticipos recibidos</h3>
+      {error && <Aviso texto={error} />}
+      <Tabla filas={datos?.anticipos ?? []} clave={(a) => a.id} vacio="Todavía no se ha recibido ningún anticipo"
+        columnas={[
+          { titulo: "Fecha", valor: (a) => new Date(a.fecha).toLocaleDateString("es-DO", { timeZone: "America/Santo_Domingo" }) },
+          { titulo: "Forma", valor: (a) => FORMA_ANTICIPO[a.formaPago] ?? a.formaPago },
+          { titulo: "Referencia", valor: (a) => a.referencia ?? "—" },
+          { titulo: "Monto", valor: (a) => rd(a.monto), der: true },
+          ...(editable ? [{ titulo: "", valor: (a: Anticipo) => <button className="enlace" onClick={() => anular(a)}>Anular</button> }] : []),
+        ]} />
+      {editable && (
+        <div className="fila-acciones" style={{ alignItems: "end", marginTop: 8 }}>
+          <label className="campo" style={{ width: 130 }}><span>Monto (RD$)</span><input className="numero" inputMode="decimal" value={monto} onChange={(ev) => setMonto(ev.target.value.replace(/[^\d.]/g, ""))} /></label>
+          <label className="campo"><span>Forma</span><select value={forma} onChange={(ev) => setForma(ev.target.value)}>{(datos?.formas ?? Object.keys(FORMA_ANTICIPO)).map((f) => <option key={f} value={f}>{FORMA_ANTICIPO[f] ?? f}</option>)}</select></label>
+          <label className="campo"><span>Referencia (opcional)</span><input value={ref} maxLength={60} onChange={(ev) => setRef(ev.target.value)} /></label>
+          <button className="boton" onClick={agregar}>Registrar anticipo</button>
+        </div>
+      )}
+      {msg && <Aviso texto={msg} />}
+      <p className="suave pequeno">Este registro no mueve dinero de la caja: anota lo que el cliente adelantó. Al cobrar y entregar, la factura lo toma como pago ya recibido.</p>
     </>
   );
 }

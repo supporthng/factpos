@@ -35,7 +35,7 @@ const limpiar = (v: string) => v.replace(/[^\d.]/g, "");
 
 /** `soloEnviar`: pantalla del vendedor (terminal de ventas): arma la venta y la envía a una caja; no cobra ni emite comprobantes. */
 /** Factura que se copia para hacer otra igual (Duplicar): cliente, tipo, notas y líneas; los precios se vuelven a calcular con los de hoy. */
-export interface BaseDuplicada { tipo: string; notas: string | null; cliente: ClienteB | null; lineas: { presentacionId: string; nombre: string; cantidad: string; descuento: string; /** precio libre de la línea (solo con el permiso de precio libre); sin él se usa el de lista */ precio?: string }[]; /** motivo del precio libre que queda en auditoría */ motivoPrecio?: string }
+export interface BaseDuplicada { tipo: string; notas: string | null; cliente: ClienteB | null; lineas: { presentacionId: string; nombre: string; cantidad: string; descuento: string; /** precio libre de la línea (solo con el permiso de precio libre); sin él se usa el de lista */ precio?: string }[]; /** motivo del precio libre que queda en auditoría */ motivoPrecio?: string; /** pago ya recibido antes (anticipo): entra como un pago «Otro» con su referencia y solo se cobra el saldo */ anticipo?: { monto: string; referencia: string; saldo: string } }
 
 export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarDe }: { onCerrar: () => void; onCreada: (id: string) => void; soloEnviar?: boolean; duplicarDe?: BaseDuplicada }) {
   const base = soloEnviar ? "/central/ventas" : "/central/facturas";
@@ -58,7 +58,7 @@ export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarD
   const [lineas, setLineas] = useState<LineaF[]>(() => (duplicarDe?.lineas ?? []).map((l) => ({ clave: crypto.randomUUID(), presentacionId: l.presentacionId, nombre: l.nombre, cantidad: String(Number(l.cantidad)), descuento: Number(l.descuento) > 0 ? String(Number(l.descuento)) : "", precio: l.precio ?? "", usaSeries: false, series: "" })));
   const [cot, setCot] = useState<Cotizacion | null>(null);
   const [errCot, setErrCot] = useState("");
-  const [pagos, setPagos] = useState<PagoF[]>([{ id: crypto.randomUUID(), forma: "EFECTIVO", monto: "", recibido: "", referencia: "" }]);
+  const [pagos, setPagos] = useState<PagoF[]>(() => [...(duplicarDe?.anticipo ? [{ id: crypto.randomUUID(), forma: "OTRO" as const, monto: duplicarDe.anticipo.monto, recibido: "", referencia: duplicarDe.anticipo.referencia }] : []), { id: crypto.randomUUID(), forma: "EFECTIVO", monto: duplicarDe?.anticipo?.saldo ?? "", recibido: "", referencia: "" }]);
   const [cuponTxt, setCuponTxt] = useState("");
   const [cupon, setCupon] = useState("");
   const [motivo, setMotivo] = useState("");

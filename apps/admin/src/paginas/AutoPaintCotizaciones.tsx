@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, hoy, rd } from "../api";
 import { Aviso, Encabezado, Tabla, useDatos } from "../ui";
 import { descripcionVehiculo, fechaDO } from "./AutoPaintVehiculos";
+import { AnticiposOrden } from "./AutoPaintEntrega";
 
 /**
  * AutoPaint · Cotización por piezas y servicios. Se elige el vehículo, se agregan las piezas y servicios con su importe y el sistema calcula el ITBIS
@@ -72,6 +73,7 @@ function VerCotizacion({ id, onCerrar }: { id: string; onCerrar: () => void }) {
               <div style={{ fontSize: 20 }}>Total <b>{rd(c.total)}</b></div>
               <div className="suave">Anticipo sugerido ({Number(c.anticipoPct)} %): {rd(c.anticipo)}</div>
             </div>
+            {c.ordenId && <AnticiposOrden ordenId={c.ordenId} editable />}
             {msg && <Aviso texto={msg.t} tipo={msg.tipo} />}
             <div className="acciones-modal">
               <button className="boton" onClick={onCerrar}>Cerrar</button>
