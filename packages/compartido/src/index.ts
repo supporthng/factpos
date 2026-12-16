@@ -15,3 +15,4 @@ export * from "./neumaticos.js";
 export * from "./apartados.js";
 export * from "./boutique.js";
 export * from "./codigo128.js";
+export * from "./taller.js";

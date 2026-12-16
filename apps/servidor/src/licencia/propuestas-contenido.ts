@@ -227,6 +227,38 @@ export const PROPUESTAS: PropuestaTipo[] = [
     ],
     viñetas: ["Recepción de vehículos y órdenes de lavado", "Bahías y estado de cada trabajo", "Comisión por trabajador", "Caja rápida y facturación electrónica"],
   },
+  // ------------------------------------------------------------------------------------------ Autopaint
+  {
+    id: "AUTOPAINT", slug: "autopaint", nombre: "FactPOS Autopaint",
+    para: "Para talleres de pintura y desabolladura",
+    titulo: "Del vehículo recibido a la entrega, con cotización por pieza y aseguradoras",
+    resumen: "Todo lo del punto de venta, más la recepción del vehículo con fotos, la cotización por pieza, el tablero de etapas, las aseguradoras con su deducible y el material que se gasta en cada carro.",
+    retos: [
+      { t: "Cotizaciones a mano", d: "La cotización se arma por pieza y trabajo, se imprime o se manda por WhatsApp, y al aprobarse ya es la orden de trabajo." },
+      { t: "No saber en qué va cada carro", d: "El tablero muestra cada vehículo en su etapa: desabolladura, preparación, pintura, pulido y listo." },
+      { t: "Aseguradoras y deducibles", d: "Al cliente se le factura el deducible y a la aseguradora el resto, con su reclamo." },
+      { t: "Pintura que se va sin control", d: "La pintura, la masilla y la lija que se gastan en cada carro salen del inventario y dan la ganancia de la orden." },
+    ],
+    areas: [
+      { nombre: "Taller", titulo: "De la recepción a la entrega", intro: "Cada vehículo con su orden, sus fotos y su responsable.", tarjetas: [
+        { i: "🚗", t: "Recepción con fotos", d: "Placa, kilometraje, combustible, daños y fotos del vehículo al recibirlo." },
+        { i: "🧾", t: "Cotización por pieza", d: "Bonete, bumper, puertas… con el trabajo y el precio de cada una." },
+        { i: "🎨", t: "Etapas del trabajo", d: "Desabolladura, preparación, pintura y pulido, con fecha prometida." },
+        { i: "🛡️", t: "Aseguradoras", d: "Reclamo, ajustador y deducible; dos facturas sin cuentas a mano." },
+        { i: "🧪", t: "Materiales por orden", d: "Lo que se gasta sale del inventario y muestra la ganancia del carro." },
+        { i: "💵", t: "Comisión por técnico", d: "Desabolladores y pintores ganan sobre las partidas que hicieron." },
+      ] },
+      { nombre: "Caja", titulo: "Cobrar sin vueltas", intro: "La orden aprobada se convierte en factura con e-CF.", tarjetas: [
+        { i: "⚡", t: "Factura desde la orden", d: "Los precios de la cotización pasan a la factura sin digitarlos otra vez." },
+        { i: "💳", t: "Pago mixto y crédito", d: "Efectivo, tarjeta, transferencia o a crédito para flotas y aseguradoras." },
+      ] },
+      { nombre: "Inventario", titulo: "Pintura y repuestos bajo control", intro: "Compras, existencias y mínimos.", tarjetas: [
+        { i: "📊", t: "Existencias y kardex", d: "Pinturas, barnices, masillas, lijas y repuestos con su costo." },
+        { i: "🛒", t: "Compras a suplidores", d: "Facturas de compra y cuentas por pagar." },
+      ] },
+    ],
+    viñetas: ["Recepción del vehículo con fotos", "Cotización por pieza y aprobación", "Tablero por etapas con fecha prometida", "Aseguradoras con deducible y facturación electrónica"],
+  },
   // ------------------------------------------------------------------------------------------ Peluquería
   {
     id: "PELUQUERIA", slug: "peluqueria", nombre: "FactPOS Peluquería",

@@ -117,6 +117,14 @@ function ModulosExtra() {
         <p className="suave" style={{ margin: "6px 0 0" }}>Agrega la pantalla «Lavado de vehículos» en Ventas. Después de encenderlo, dé el permiso «Lavado de vehículos» a quien lo use.</p>
       </div>
       <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
+        <h3 style={{ marginTop: 0 }}>Taller de pintura y desabolladura</h3>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="checkbox" checked={d.extra.includes("TALLER")} onChange={(e) => void cambiar("TALLER", e.target.checked)} />
+          <span>Este negocio pinta y desabolla vehículos (recepción con fotos, cotización por pieza, etapas, aseguradoras y materiales por orden)</span>
+        </label>
+        <p className="suave" style={{ margin: "6px 0 0" }}>Agrega la pantalla «Taller de pintura» en Ventas. Después de encenderlo, dé el permiso «Taller de pintura y desabolladura» a quien lo use.</p>
+      </div>
+      <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
         <h3 style={{ marginTop: 0 }}>Peluquería, barbería, uñas o spa</h3>
         <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input type="checkbox" checked={d.extra.includes("SALON")} onChange={(e) => void cambiar("SALON", e.target.checked)} />

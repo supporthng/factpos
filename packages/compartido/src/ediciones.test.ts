@@ -29,6 +29,11 @@ describe("ediciones", () => {
     expect(edicionPorId("BOUTIQUE")?.modulos).toEqual(["BOUTIQUE"]);
     expect(nombreEdicion("BOUTIQUE")).toBe("FactPOS Boutique");
   });
+  it("autopaint enciende el taller de pintura y desabolladura", () => {
+    expect(edicionPorId("AUTOPAINT")?.tipoNegocio).toBe("TIENDA");
+    expect(edicionPorId("AUTOPAINT")?.modulos).toEqual(["TALLER"]);
+    expect(nombreEdicion("AUTOPAINT")).toBe("FactPOS Autopaint");
+  });
   it("gomera enciende neumáticos y servicios de taller", () => {
     expect(edicionPorId("GOMERA")?.modulos).toEqual(["GOMERA", "LAVADO"]);
     expect(nombreEdicion("GOMERA")).toBe("FactPOS Gomera");

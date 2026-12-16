@@ -45,6 +45,7 @@ const Cobranza = lazy(() => import("./paginas/Cobranza").then((m) => ({ default:
 const RutasCobro = lazy(() => import("./paginas/RutasCobro").then((m) => ({ default: m.RutasCobro })));
 const ServicioTecnico = lazy(() => import("./paginas/ServicioTecnico").then((m) => ({ default: m.ServicioTecnico })));
 const Boutique = lazy(() => import("./paginas/Boutique").then((m) => ({ default: m.Boutique })));
+const Taller = lazy(() => import("./paginas/Taller").then((m) => ({ default: m.Taller })));
 const Gomera = lazy(() => import("./paginas/Gomera").then((m) => ({ default: m.Gomera })));
 const Lavado = lazy(() => import("./paginas/Lavado").then((m) => ({ default: m.Lavado })));
 const Salon = lazy(() => import("./paginas/Salon").then((m) => ({ default: m.Salon })));
@@ -131,6 +132,7 @@ const SECCIONES = [
   { id: "boutique", titulo: "Modelos y tallas", grupo: "Inventario", C: Boutique, i: "inventario", p: ["admin.inventario"] },
   { id: "gomera", titulo: "Neumáticos", grupo: "Inventario", C: Gomera, i: "inventario", p: ["admin.inventario"] },
   { id: "lavado", titulo: "Lavado de vehículos", grupo: "Ventas", C: Lavado, i: "ticket", p: ["admin.lavado"] },
+  { id: "taller", titulo: "Taller de pintura", grupo: "Ventas", C: Taller, i: "ticket", p: ["admin.taller"] },
   { id: "salon", titulo: "Citas y servicios", grupo: "Ventas", C: Salon, i: "ticket", p: ["admin.salon"] },
   { id: "servicio", titulo: "Servicio técnico", grupo: "Ventas", C: ServicioTecnico, i: "traspasos", p: ["admin.servicio"] },
   { id: "entregas", titulo: "Entregas", grupo: "Ventas", C: Entregas, i: "traspasos", p: ["admin.entregas"] },
@@ -210,6 +212,7 @@ type Item = { id: string; titulo: string; grupo: string; C: ComponentType | Lazy
 /** Qué hace cada opción (se ve en su recuadro). */
 const DESCRIPCION: Record<string, string> = {
   boutique: "Modelos con tallas y colores: existencia por sucursal, precio de todo el modelo, etiquetas de código de barras y lo que no se vende",
+  taller: "Taller de pintura y desabolladura: recibir el vehículo con fotos, cotizar por pieza, etapas del trabajo, aseguradoras con deducible, materiales y comisión de los técnicos",
   gomera: "Neumáticos por medida, vehículo y condición: qué sucursal los tiene, en qué rack, medidas más vendidas y antigüedad por DOT",
   farmacia: "Vencimientos con aviso, ubicación en la tramería y búsqueda por principio activo",
   puesta: "Lo que falta para empezar a vender: empresa, comprobantes, productos, cajas y usuarios",
@@ -368,7 +371,7 @@ function AppInterna() {
     );
   }
 
-  const visibles = ((enPortal ? SECCIONES_PORTAL : SECCIONES) as readonly Item[]).filter((s) => s.p.some(puede) && (!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id)) && seccionDisponible(s.id, tipoNegocio) && (s.id !== "lavado" || !!modulos?.includes("LAVADO")) && (s.id !== "gomera" || !!modulos?.includes("GOMERA")) && (s.id !== "boutique" || !!modulos?.includes("BOUTIQUE")) && (s.id !== "salon" || !!modulos?.includes("SALON")) && (enPortal || !vm.movil || vm.admin || vm.secciones.has(s.id)))
+  const visibles = ((enPortal ? SECCIONES_PORTAL : SECCIONES) as readonly Item[]).filter((s) => s.p.some(puede) && (!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id)) && seccionDisponible(s.id, tipoNegocio) && (s.id !== "lavado" || !!modulos?.includes("LAVADO")) && (s.id !== "gomera" || !!modulos?.includes("GOMERA")) && (s.id !== "boutique" || !!modulos?.includes("BOUTIQUE")) && (s.id !== "taller" || !!modulos?.includes("TALLER")) && (s.id !== "salon" || !!modulos?.includes("SALON")) && (enPortal || !vm.movil || vm.admin || vm.secciones.has(s.id)))
     .map((s): Item => (s.id === "lavado" && modulos?.includes("GOMERA") ? { ...s, titulo: "Servicios de taller" } : s));
   const grupos = [...new Set(visibles.map((s) => s.grupo))];
   const enGrupo = (g: string) => visibles.filter((s) => s.grupo === g);

@@ -278,6 +278,7 @@ npm run demos -- --reiniciar       # borra y vuelve a crear los datos de demostr
 | Barbería (`barberia`) | 3007 |
 | Gomera (`gomera`) | 3008 |
 | Boutique (`boutique`) | 3009 |
+| Autopaint (`autopaint`) | 3010 |
 
 La mueblería también sirve para probar el modo «una sola persona»: se enciende en Administración › Datos de la empresa.
 
