@@ -11,6 +11,7 @@ import { exigirLicenciaParaVender } from "../licencia/cliente.js";
 import { autorizacionDirecta } from "../autorizacion.js";
 import { FinanciamientoSchema, evaluarFinanciamiento, crearPlanDeVenta, emitirRecibo } from "./venta-plazos.js";
 import { Decimal } from "decimal.js";
+import { preciosDeTallerAutorizados } from "./central-taller.js";
 import { enviarCorreo, correoListo } from "../correo/transporte.js";
 import { marcaDe } from "../correo/envios.js";
 import { correoFactura } from "../correo/plantillas.js";
@@ -331,7 +332,7 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
   const ItemsSchema = z.array(z.object({ presentacionId: uuid, cantidad: z.string().regex(/^\d+(\.\d{1,3})?$/, "Cantidad inválida"), descuentoManual: z.string().regex(/^\d+(\.\d{1,2})?$/, "Descuento inválido").optional(), precioVariable: z.string().regex(/^\d+(\.\d{1,2})?$/, "Precio inválido").optional(), precioLibre: z.string().regex(/^\d+(\.\d{1,2})?$/, "Precio inválido").optional(), series: z.array(z.string().trim().min(1).max(60)).max(500).optional() })).min(1, "La factura necesita al menos un producto").max(200);
 
   /** Verifica descuentos y precios libres de una venta (permiso + motivo) y devuelve la autorización de descuento si hace falta */
-  const exigirPermisosItems = async (req: { headers: Record<string, unknown> }, cajaId: string, items: z.infer<typeof ItemsSchema>, motivoDescuento?: string, motivoPrecio?: string) => {
+  const exigirPermisosItems = async (req: { headers: Record<string, unknown> }, cajaId: string, items: z.infer<typeof ItemsSchema>, motivoDescuento?: string, motivoPrecio?: string, tallerOrdenId?: string) => {
     let autorizacion: string | undefined;
     if (items.some((i) => Number(i.descuentoManual ?? 0) > 0)) {
       if (!tienePermiso(permisos(req), "venta.descuento")) throw new ErrorNegocio("Los descuentos requieren el permiso de aprobar descuentos (supervisor).", 403);
@@ -339,7 +340,8 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       const yo = (await pool.query<{ nombre: string }>("SELECT nombre FROM usuarios WHERE id = $1", [usuarioDe(req)])).rows[0];
       autorizacion = autorizacionDirecta(usuarioDe(req), yo?.nombre ?? "Administración", "venta.descuento", cajaId);
     }
-    if (items.some((i) => i.precioLibre)) {
+    // Precios de una cotización de taller aprobada: los puso la cotización, no hace falta el permiso de precio libre
+    if (items.some((i) => i.precioLibre) && !(await preciosDeTallerAutorizados(empresaDe(req), tallerOrdenId, items))) {
       if (!tienePermiso(permisos(req), "venta.precio_libre")) throw new ErrorNegocio("Cambiar el precio de una línea requiere el permiso «Facturar con precio libre».", 403);
       if (!motivoPrecio || motivoPrecio.length < 5) throw new ErrorNegocio("Indique el motivo del cambio de precio (mínimo 5 caracteres).");
     }
@@ -353,6 +355,8 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       cajaId: uuid, clienteId: uuid.optional(), items: ItemsSchema, notas: z.string().trim().max(300).optional(),
       /** Mueblería: la venta nace de un apartado. Lo ya abonado entra como pago previo; los productos son los del apartado. */
       apartadoId: uuid.optional(),
+      /** Taller: la venta sale de una orden con cotización aprobada (sus precios no piden el permiso de precio libre) */
+      tallerOrdenId: uuid.optional(),
       motivoDescuento: z.string().trim().max(200).optional(), motivoPrecio: z.string().trim().max(200).optional(),
       financiamiento: FinanciamientoSchema.optional(),
       /** Farmacias: la receta se pide en el mostrador y viaja con la venta; la caja solo cobra */
@@ -373,7 +377,7 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       pagoPrevio = ap.pagado;
       b.notas = `Apartado APA-${ap.numero.padStart(4, "0")}${b.notas ? ` · ${b.notas}` : ""}`.slice(0, 300);
     }
-    await exigirPermisosItems(req, b.cajaId, b.items, b.motivoDescuento, b.motivoPrecio);
+    await exigirPermisosItems(req, b.cajaId, b.items, b.motivoDescuento, b.motivoPrecio, b.tallerOrdenId);
     await exigirSeriesPresentes(pool, b.items);
     const q = resumen(await cotizar(pool, ctx, { clienteId: b.clienteId, items: b.items, ...(b.apartadoId ? { excluirApartado: b.apartadoId } : {}) }, false)); // valida precios, existencia y cliente
     if (b.apartadoId && new Decimal(pagoPrevio).gt((q as { total: string }).total)) {
@@ -478,9 +482,9 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
 
   /** Precios, ofertas e ITBIS de lo que se va a facturar (con los precios del nivel del cliente) */
   const cotizarFactura = async (req: any) => {
-    const b = z.object({ cajaId: uuid, clienteId: uuid.optional(), cuponCodigo: z.string().trim().min(1).max(30).optional(), items: ItemsSchema }).parse(req.body);
+    const b = z.object({ cajaId: uuid, clienteId: uuid.optional(), cuponCodigo: z.string().trim().min(1).max(30).optional(), items: ItemsSchema, tallerOrdenId: uuid.optional() }).parse(req.body);
     const ctx = await cajaPermitida(req, b.cajaId);
-    if (b.items.some((i) => i.precioLibre) && !tienePermiso(permisos(req), "venta.precio_libre")) throw new ErrorNegocio("Cambiar el precio de una línea requiere el permiso «Facturar con precio libre».", 403);
+    if (b.items.some((i) => i.precioLibre) && !tienePermiso(permisos(req), "venta.precio_libre") && !(await preciosDeTallerAutorizados(empresaDe(req), b.tallerOrdenId, b.items))) throw new ErrorNegocio("Cambiar el precio de una línea requiere el permiso «Facturar con precio libre».", 403);
     return resumen(await cotizar(pool, ctx, { clienteId: b.clienteId, cuponCodigo: b.cuponCodigo, items: b.items }, false));
   };
   for (const u of ["/central/facturas/cotizar", "/central/ventas/cotizar"]) app.post(u, cotizarFactura);
@@ -490,6 +494,8 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
     const b = z.object({
       cajaId: uuid, clienteId: uuid.optional(), tipoDocumento: z.enum(["E32", "E31", "B01", "B02", "B14", "B15", "B16", "SIN"]),
       notas: z.string().trim().max(300).optional(), ventaId: uuid.optional(), items: ItemsSchema, motivoPrecio: z.string().trim().max(200).optional(),
+      /** Taller: la factura sale de una orden con cotización aprobada (sus precios no piden el permiso de precio libre) */
+      tallerOrdenId: uuid.optional(),
       cuponCodigo: z.string().trim().min(1).max(30).optional(), motivoDescuento: z.string().trim().max(200).optional(),
       /** Farmacias: receta de lo controlado o de venta con receta */
       receta: z.object({ paciente: z.string().trim().min(3, "Anote el nombre del paciente").max(120), medico: z.string().trim().min(3, "Anote el nombre del médico").max(120), exequatur: z.string().trim().max(30).optional(), fechaReceta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).optional(),
@@ -533,7 +539,9 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
     }
     // Precio libre: solo con el permiso y con motivo; queda en la auditoría
     const libres = b.items.filter((i) => i.precioLibre);
-    if (libres.length) {
+    const motivoTaller = libres.length ? await preciosDeTallerAutorizados(empresaDe(req), b.tallerOrdenId, b.items) : null;
+    if (motivoTaller) b.motivoPrecio = motivoTaller;
+    else if (libres.length) {
       if (!tienePermiso(permisos(req), "venta.precio_libre")) throw new ErrorNegocio("Cambiar el precio de una línea requiere el permiso «Facturar con precio libre».", 403);
       if (!b.motivoPrecio || b.motivoPrecio.length < 5) throw new ErrorNegocio("Indique el motivo del cambio de precio (mínimo 5 caracteres).");
     }

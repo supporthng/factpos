@@ -129,6 +129,7 @@ Var hM1
 Var hM2
 Var hM3
 Var hM4
+Var hM5
 Var hR1
 Var hR5
 Var hR2
@@ -659,7 +660,9 @@ Function PaginaModulos
   Pop $hM3
   ${NSD_CreateCheckBox} 0 66u 100% 12u "Ropa, zapatos, carteras y accesorios (modelos con tallas y colores, etiquetas)"
   Pop $hM4
-  ${NSD_CreateLabel} 0 92u 100% 24u "Estas funciones se pueden activar o apagar después en Administración > Datos de la empresa."
+  ${NSD_CreateCheckBox} 0 88u 100% 12u "Taller de pintura y desabolladura (cotización por pieza, etapas, aseguradoras)"
+  Pop $hM5
+  ${NSD_CreateLabel} 0 112u 100% 24u "Estas funciones se pueden activar o apagar después en Administración > Datos de la empresa."
   Pop $0
   nsDialogs::Show
 FunctionEnd
@@ -692,6 +695,14 @@ Function PaginaModulosSalir
       StrCpy $Modulos "BOUTIQUE"
     ${Else}
       StrCpy $Modulos "$Modulos,BOUTIQUE"
+    ${EndIf}
+  ${EndIf}
+  ${NSD_GetState} $hM5 $0
+  ${If} $0 == ${BST_CHECKED}
+    ${If} $Modulos == ""
+      StrCpy $Modulos "TALLER"
+    ${Else}
+      StrCpy $Modulos "$Modulos,TALLER"
     ${EndIf}
   ${EndIf}
 FunctionEnd

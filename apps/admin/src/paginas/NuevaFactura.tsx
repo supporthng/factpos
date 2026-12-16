@@ -15,7 +15,7 @@ interface Cotizacion {
   subtotal: string; descuento: string; itbis: string; total: string; ofertasAgotadas?: unknown; cupon?: { codigo: string; total: string } | null;
   lineas: { presentacionId: string; descripcion: string; cantidad: string; precio: string | null; oferta: string | null; descuento?: string; itbis?: string; total: string }[];
 }
-interface LineaF { clave: string; presentacionId: string; nombre: string; cantidad: string; descuento: string; /** precio libre (vacío = el de lista) */ precio: string; /** el producto pide número de serie por unidad */ usaSeries?: boolean; /** series escritas (una por unidad; separadas por coma, espacio o renglón) */ series: string }
+interface LineaF { clave: string; presentacionId: string; nombre: string; cantidad: string; descuento: string; /** precio libre (vacío = el de lista) */ precio: string; /** precio fijo de una cotización de taller */ fijo?: boolean; /** el producto pide número de serie por unidad */ usaSeries?: boolean; /** series escritas (una por unidad; separadas por coma, espacio o renglón) */ series: string }
 interface PrevPlazos { plan: { nombre: string; cuotas: number; frecuencia: string; interesPct: string }; total: string; inicial: string; financiado: string; interes: string; totalAPagar: string; cuotaMonto: string; excepciones: string[]; puedeAprobar: boolean }
 interface PagoF { id: string; forma: (typeof FORMAS)[number][0]; monto: string; recibido: string; referencia: string }
 
@@ -35,7 +35,13 @@ const limpiar = (v: string) => v.replace(/[^\d.]/g, "");
 
 /** `soloEnviar`: pantalla del vendedor (terminal de ventas): arma la venta y la envía a una caja; no cobra ni emite comprobantes. */
 /** Factura que se copia para hacer otra igual (Duplicar): cliente, tipo, notas y líneas; los precios se vuelven a calcular con los de hoy. */
-export interface BaseDuplicada { tipo: string; notas: string | null; cliente: ClienteB | null; lineas: { presentacionId: string; nombre: string; cantidad: string; descuento: string }[] }
+export interface BaseDuplicada {
+  tipo: string; notas: string | null; cliente: ClienteB | null;
+  /** `precio`: precio fijo de la línea (cotización de taller aprobada): no se edita y no pide el permiso de precio libre */
+  lineas: { presentacionId: string; nombre: string; cantidad: string; descuento: string; precio?: string }[];
+  /** Taller: la factura sale de esta orden (el servidor confirma que los precios son los de su cotización) */
+  tallerOrdenId?: string;
+}
 
 export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarDe }: { onCerrar: () => void; onCreada: (id: string) => void; soloEnviar?: boolean; duplicarDe?: BaseDuplicada }) {
   const base = soloEnviar ? "/central/ventas" : "/central/facturas";
@@ -55,7 +61,7 @@ export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarD
   const [busca, setBusca] = useState("");
   const [encontrados, setEncontrados] = useState<ClienteB[]>([]);
   const [tipo, setTipo] = useState(duplicarDe && TIPOS.some((x) => x.id === duplicarDe.tipo) ? duplicarDe.tipo : "E32");
-  const [lineas, setLineas] = useState<LineaF[]>(() => (duplicarDe?.lineas ?? []).map((l) => ({ clave: crypto.randomUUID(), presentacionId: l.presentacionId, nombre: l.nombre, cantidad: String(Number(l.cantidad)), descuento: Number(l.descuento) > 0 ? String(Number(l.descuento)) : "", precio: "", usaSeries: false, series: "" })));
+  const [lineas, setLineas] = useState<LineaF[]>(() => (duplicarDe?.lineas ?? []).map((l) => ({ clave: crypto.randomUUID(), presentacionId: l.presentacionId, nombre: l.nombre, cantidad: String(Number(l.cantidad)), descuento: Number(l.descuento) > 0 ? String(Number(l.descuento)) : "", precio: l.precio ?? "", fijo: !!l.precio, usaSeries: false, series: "" })));
   const [cot, setCot] = useState<Cotizacion | null>(null);
   const [errCot, setErrCot] = useState("");
   const [pagos, setPagos] = useState<PagoF[]>([{ id: crypto.randomUUID(), forma: "EFECTIVO", monto: "", recibido: "", referencia: "" }]);
@@ -65,6 +71,7 @@ export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarD
   const puedeDescuento = puede("venta.descuento");
   const puedeLibre = puede("venta.precio_libre");
   const [motivoPrecio, setMotivoPrecio] = useState("");
+  const taller = duplicarDe?.tallerOrdenId ? { tallerOrdenId: duplicarDe.tallerOrdenId } : {};
   // Farmacias: la receta se pide cuando el servidor avisa que hay un medicamento controlado o con receta
   const [receta, setReceta] = useState<{ paciente: string; medico: string; exequatur: string; fechaReceta: string } | null>(null);
   /** «cobrar» = se emite aquí mismo; «enviar» = se manda a una caja y allí se cobra (el comprobante sale al cobrar) */
@@ -91,14 +98,14 @@ export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarD
   }, [busca]);
 
   const validas = lineas.filter((l) => n(l.cantidad) > 0);
-  const items = () => validas.map((l) => ({ presentacionId: l.presentacionId, cantidad: l.cantidad, ...(n(l.descuento) > 0 ? { descuentoManual: n(l.descuento).toFixed(2) } : {}), ...(puedeLibre && n(l.precio) > 0 ? { precioLibre: n(l.precio).toFixed(2) } : {}), ...(l.usaSeries ? { series: seriesDe(l) } : {}) }));
+  const items = () => validas.map((l) => ({ presentacionId: l.presentacionId, cantidad: l.cantidad, ...(n(l.descuento) > 0 ? { descuentoManual: n(l.descuento).toFixed(2) } : {}), ...((puedeLibre || l.fijo) && n(l.precio) > 0 ? { precioLibre: n(l.precio).toFixed(2) } : {}), ...(l.usaSeries ? { series: seriesDe(l) } : {}) }));
   // Precios del servidor: se recalculan al cambiar productos, cantidades o cliente
   useEffect(() => {
     if (!cajaId || !validas.length) { setCot(null); setErrCot(""); return; }
     let vivo = true;
     const t = setTimeout(async () => {
       try {
-        const r = await api<Cotizacion>(`${base}/cotizar`, { cuerpo: { cajaId, clienteId: cliente?.id, items: items() , ...(cupon ? { cuponCodigo: cupon } : {}) } });
+        const r = await api<Cotizacion>(`${base}/cotizar`, { cuerpo: { cajaId, clienteId: cliente?.id, items: items() , ...(cupon ? { cuponCodigo: cupon } : {}), ...taller } });
         if (vivo) { setCot(r); setErrCot(""); }
       } catch (e) { if (vivo) { setCot(null); setErrCot((e as Error).message); } }
     }, 350);
@@ -131,7 +138,7 @@ export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarD
   const pagado = pagos.reduce((a, p) => a + montoDe(p), 0);
   const falta = Math.round((aCobrar - pagado) * 100) / 100;
   const hayDescuento = lineas.some((l) => n(l.descuento) > 0);
-  const hayPrecioLibre = puedeLibre && lineas.some((l) => n(l.precio) > 0);
+  const hayPrecioLibre = puedeLibre && lineas.some((l) => !l.fijo && n(l.precio) > 0);
   const cajaSel = cajas.datos?.find((c) => c.cajaId === cajaId);
   // Crédito a plazos: si parte del cobro queda a crédito, se puede financiar en cuotas con un plan predefinido
   const planes = useDatos<{ id: string; nombre: string; cuotas: number; frecuencia: string; interesPct: string; activo: boolean }[]>(puede("admin.cxc") ? "/central/cxc/config/planes" : null);
@@ -209,7 +216,7 @@ export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarD
     setGuardando(true); setMsg(""); setEnviada("");
     try {
       const r = await api<{ numero: string }>("/central/por-cobrar", { cuerpo: {
-        cajaId, clienteId: cliente?.id, notas: notas.trim() || undefined, items: items(),
+        cajaId, clienteId: cliente?.id, notas: notas.trim() || undefined, items: items(), ...taller,
         ...(hayDescuento ? { motivoDescuento: motivo.trim() } : {}), ...(hayPrecioLibre ? { motivoPrecio: motivoPrecio.trim() } : {}),
         ...(soloEnviar && aPlazos ? { financiamiento: financiamiento() } : {}),
         ...(receta ? { receta: { paciente: receta.paciente.trim(), medico: receta.medico.trim(), ...(receta.exequatur.trim() ? { exequatur: receta.exequatur.trim() } : {}), ...(receta.fechaReceta ? { fechaReceta: receta.fechaReceta } : {}) } } : {}),
@@ -233,7 +240,7 @@ export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarD
     setGuardando(true); setMsg("");
     try {
       const r = await api<{ id: string }>("/central/facturas", { cuerpo: {
-        cajaId, clienteId: cliente?.id, tipoDocumento: tipo, notas: notas.trim() || undefined, ventaId: ventaId.current,
+        cajaId, clienteId: cliente?.id, tipoDocumento: tipo, notas: notas.trim() || undefined, ventaId: ventaId.current, ...taller,
         items: items(), ...(cupon ? { cuponCodigo: cupon } : {}), ...(hayDescuento ? { motivoDescuento: motivo.trim() } : {}), ...(hayPrecioLibre ? { motivoPrecio: motivoPrecio.trim() } : {}),
         ...(receta ? { receta: { paciente: receta.paciente.trim(), medico: receta.medico.trim(), ...(receta.exequatur.trim() ? { exequatur: receta.exequatur.trim() } : {}), ...(receta.fechaReceta ? { fechaReceta: receta.fechaReceta } : {}) } } : {}),
         ...(plazosUnico ? { financiamiento: financiamiento() } : {}),
@@ -296,7 +303,9 @@ export function NuevaFactura({ onCerrar, onCreada, soloEnviar = false, duplicarD
                     ref={(el) => { if (el) cantRefs.current.set(l.clave, el); else cantRefs.current.delete(l.clave); }}
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); buscarRef.current?.focus(); } }}
                     onChange={(e) => setLineas((ls) => ls.map((x) => (x.clave === l.clave ? { ...x, cantidad: limpiar(e.target.value) } : x)))} /></td>
-                  {puedeLibre
+                  {l.fijo
+                    ? <td className="der" title="Precio de la cotización aprobada">{rd(n(l.precio))}</td>
+                    : puedeLibre
                     ? <td className="der" style={{ width: 130 }}><input className="numero" inputMode="decimal" value={l.precio} placeholder={c?.precio ? n(c.precio).toFixed(2) : "…"} aria-label="Precio"
                         onChange={(e) => setLineas((ls) => ls.map((x) => (x.clave === l.clave ? { ...x, precio: limpiar(e.target.value) } : x)))} /></td>
                     : <td className="der">{c?.precio ? rd(c.precio) : "…"}</td>}
