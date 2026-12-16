@@ -46,6 +46,8 @@ const RutasCobro = lazy(() => import("./paginas/RutasCobro").then((m) => ({ defa
 const AutoPaintVehiculos = lazy(() => import("./paginas/AutoPaintVehiculos").then((m) => ({ default: m.AutoPaintVehiculos })));
 const AutoPaintCotizaciones = lazy(() => import("./paginas/AutoPaintCotizaciones").then((m) => ({ default: m.AutoPaintCotizaciones })));
 const AutoPaintOrdenes = lazy(() => import("./paginas/AutoPaintOrdenes").then((m) => ({ default: m.AutoPaintOrdenes })));
+const AutoPaintMateriales = lazy(() => import("./paginas/AutoPaintMateriales").then((m) => ({ default: m.AutoPaintMateriales })));
+const AutoPaintRentabilidad = lazy(() => import("./paginas/AutoPaintRentabilidad").then((m) => ({ default: m.AutoPaintRentabilidad })));
 const AutoPaintRecepcion = lazy(() => import("./paginas/AutoPaintRecepcion").then((m) => ({ default: m.AutoPaintRecepcion })));
 const ServicioTecnico = lazy(() => import("./paginas/ServicioTecnico").then((m) => ({ default: m.ServicioTecnico })));
 const Boutique = lazy(() => import("./paginas/Boutique").then((m) => ({ default: m.Boutique })));
@@ -139,6 +141,8 @@ const SECCIONES = [
   { id: "ap-recepcion", titulo: "Recepción de vehículos", grupo: "Ventas", C: AutoPaintRecepcion, i: "ticket", p: ["admin.autopaint"] },
   { id: "ap-cotizaciones", titulo: "Cotizaciones de taller", grupo: "Ventas", C: AutoPaintCotizaciones, i: "ticket", p: ["admin.autopaint"] },
   { id: "ap-ordenes", titulo: "Tablero de producción", grupo: "Ventas", C: AutoPaintOrdenes, i: "resumen", p: ["admin.autopaint"] },
+  { id: "ap-materiales", titulo: "Materiales de la orden", grupo: "Ventas", C: AutoPaintMateriales, i: "inventario", p: ["admin.autopaint"] },
+  { id: "ap-rentabilidad", titulo: "Rentabilidad por vehículo", grupo: "Reportes", C: AutoPaintRentabilidad, i: "reportes", p: ["admin.autopaint"] },
   { id: "ap-vehiculos", titulo: "Vehículos", grupo: "Ventas", C: AutoPaintVehiculos, i: "clientes", p: ["admin.autopaint"] },
   { id: "servicio", titulo: "Servicio técnico", grupo: "Ventas", C: ServicioTecnico, i: "traspasos", p: ["admin.servicio"] },
   { id: "entregas", titulo: "Entregas", grupo: "Ventas", C: Entregas, i: "traspasos", p: ["admin.entregas"] },

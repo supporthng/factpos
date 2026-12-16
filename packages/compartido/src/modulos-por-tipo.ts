@@ -26,6 +26,8 @@ export const SECCIONES_POR_TIPO: Readonly<Record<string, readonly TipoNegocio[]>
   "ap-recepcion": ["AUTOPAINT"],
   "ap-cotizaciones": ["AUTOPAINT"],
   "ap-ordenes": ["AUTOPAINT"],
+  "ap-materiales": ["AUTOPAINT"],
+  "ap-rentabilidad": ["AUTOPAINT"],
 };
 
 /** ¿Esta pantalla corresponde a ese tipo de negocio? Con el tipo todavía desconocido (cargando o sin conexión) no se esconde nada. */
