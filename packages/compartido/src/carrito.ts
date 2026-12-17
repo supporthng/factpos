@@ -147,6 +147,8 @@ export interface ProductoCatalogo {
   nombreCorto?: string | null;
   /** Consumos incluidos (vale) por unidad vendida; 0 o ausente = sin vale */
   valeConsumos?: number;
+  /** El producto lleva número de serie o IMEI (una por unidad); la caja de una tienda de celulares los pide al vender */
+  usaSeries?: boolean;
 }
 
 export interface OfertaCatalogo extends Oferta {

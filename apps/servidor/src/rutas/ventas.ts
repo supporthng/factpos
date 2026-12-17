@@ -30,7 +30,7 @@ const CarritoSchema = z.object({
   clienteId: z.string().uuid().optional(),
   cuponCodigo: z.string().trim().min(1).max(30).optional(),
   items: z
-    .array(z.object({ presentacionId: z.string().uuid(), cantidad, descuentoManual: monto.optional(), precioVariable: monto.optional(), precioNuevo: monto.optional() }))
+    .array(z.object({ presentacionId: z.string().uuid(), cantidad, descuentoManual: monto.optional(), precioVariable: monto.optional(), precioNuevo: monto.optional(), series: z.array(z.string().trim().min(1).max(40)).max(500).optional() }))
     .min(1, "La venta no tiene productos")
     .max(500),
 });

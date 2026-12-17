@@ -35,7 +35,7 @@ export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, pro
   propinaLegal?: string;
   /** Porcentaje que se muestra junto a la propina legal */
   propinaPct?: number;
-  items: { presentacionId: string; cantidad: string; descuentoManual?: string; precioVariable?: string; precioNuevo?: string }[];
+  items: { presentacionId: string; cantidad: string; descuentoManual?: string; precioVariable?: string; precioNuevo?: string; series?: string[] }[];
   aprobacionDescuento?: string; motivoDescuento?: string;
   local?: CobroLocal;
   onCerrar: () => void; onVendido: (r: ResultadoVenta, opciones?: { sinImprimir: boolean }) => void;
@@ -153,6 +153,7 @@ export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, pro
     // Sin servidor: la venta se guarda en la caja con un e-NCF de reserva
     const contingencia = async () => {
       if (!local) throw new Error("No hay conexión con el servidor de la sucursal");
+      if (items.some((i) => i.series?.length)) throw new Error("Los equipos con IMEI no se pueden vender sin conexión con el servidor: el IMEI debe quedar registrado con su garantía");
       const cambioTotal = pagos.reduce((a, p) => a.plus(p.recibido ? n(p.recibido).minus(p.monto) : 0), new Decimal(0));
       const ticket = await venderSinServidor(ajustes, {
         ventaId, usuarioOriginal: usuario.id, turnoId: local.turnoId,
