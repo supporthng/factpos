@@ -368,7 +368,7 @@ function AppInterna() {
     );
   }
 
-  const visibles = ((enPortal ? SECCIONES_PORTAL : SECCIONES) as readonly Item[]).filter((s) => s.p.some(puede) && (!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id)) && seccionDisponible(s.id, tipoNegocio) && (s.id !== "lavado" || !!modulos?.includes("LAVADO")) && (s.id !== "gomera" || !!modulos?.includes("GOMERA")) && (s.id !== "boutique" || !!modulos?.includes("BOUTIQUE")) && (s.id !== "salon" || !!modulos?.includes("SALON")) && (enPortal || !vm.movil || vm.admin || vm.secciones.has(s.id)))
+  const visibles = ((enPortal ? SECCIONES_PORTAL : SECCIONES) as readonly Item[]).filter((s) => s.p.some(puede) && (!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id)) && seccionDisponible(s.id, tipoNegocio, modulos) && (s.id !== "lavado" || !!modulos?.includes("LAVADO")) && (s.id !== "gomera" || !!modulos?.includes("GOMERA")) && (s.id !== "boutique" || !!modulos?.includes("BOUTIQUE")) && (s.id !== "salon" || !!modulos?.includes("SALON")) && (enPortal || !vm.movil || vm.admin || vm.secciones.has(s.id)))
     .map((s): Item => (s.id === "lavado" && modulos?.includes("GOMERA") ? { ...s, titulo: "Servicios de taller" } : s));
   const grupos = [...new Set(visibles.map((s) => s.grupo))];
   const enGrupo = (g: string) => visibles.filter((s) => s.grupo === g);

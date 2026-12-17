@@ -366,6 +366,35 @@ export const PROPUESTAS: PropuestaTipo[] = [
     ],
     viñetas: ["Modelos con tallas y colores", "Etiquetas con código de barras", "Existencia por talla y sucursal", "Aviso de lo que no se vende"],
   },
+  // ------------------------------------------------------------------------------------------ Celulares
+  {
+    id: "CELULARES", slug: "celulares", nombre: "FactPOS Celulares",
+    para: "Para tiendas de celulares, electrónica y accesorios, con una o varias sucursales",
+    titulo: "Cada equipo con su IMEI, y las cuotas bajo control",
+    resumen: "Todo lo del punto de venta, más número de serie o IMEI en cada equipo con su garantía, venta a cuotas con cobranza y mora, y servicio técnico para las reparaciones.",
+    retos: [
+      { t: "«¿Este equipo lo vendieron aquí?»", d: "Busque por IMEI y vea la factura, el cliente y hasta cuándo tiene garantía." },
+      { t: "Vender a cuotas sin perder el hilo", d: "Plan de financiamiento con inicial y calendario, y cada cuota anotada cuando se cobra." },
+      { t: "Clientes atrasados", d: "Quién debe cuota, cuánto y desde cuándo, con la ruta de cobro y la mora." },
+      { t: "Equipos en reparación", d: "Cada reparación con su orden, su estado y lo que se le cobra al cliente." },
+    ],
+    areas: [
+      { nombre: "Equipos", titulo: "Un IMEI por equipo", intro: "Cada unidad vendida queda con su número y su garantía.", tarjetas: [
+        { i: "📱", t: "IMEI y garantía", d: "Marque el producto como «lleva serie» y fije los meses de garantía de la tienda." },
+        { i: "🔎", t: "Busque por IMEI", d: "Encuentre la venta, el cliente y la garantía a partir del número." },
+        { i: "🚫", t: "Sin repetir", d: "Un mismo IMEI no se puede vender dos veces; si se devuelve, vuelve a estar disponible." },
+      ] },
+      { nombre: "Cuotas", titulo: "Venta a cuotas y cobranza", intro: "Del plan de financiamiento al cobro de cada cuota.", tarjetas: [
+        { i: "🗓️", t: "Planes de financiamiento", d: "Cuotas, inicial y fechas de cada plan." },
+        { i: "🛵", t: "Cobranza en ruta", d: "Las cuotas del día para el cobrador, con su recorrido." },
+        { i: "⏰", t: "Mora y recuperación", d: "Clientes atrasados ordenados por lo que deben." },
+      ] },
+      { nombre: "Servicio", titulo: "Reparaciones con orden", intro: "Reciba el equipo, repárelo y cóbrelo.", tarjetas: [
+        { i: "🛠️", t: "Servicio técnico", d: "Orden de reparación con diagnóstico, estado y cobro." },
+      ] },
+    ],
+    viñetas: ["IMEI y garantía en cada equipo", "Venta a cuotas con cobranza y mora", "Servicio técnico para reparaciones", "Existencia por sucursal"],
+  },
 ];
 
 export const propuestaPorId = (id: string) => PROPUESTAS.find((p) => p.id === id);
