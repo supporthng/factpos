@@ -21,6 +21,16 @@ export const SECCIONES_POR_TIPO: Readonly<Record<string, readonly TipoNegocio[]>
   servicio: ["TIENDA", "MUEBLERIA"],
   // Farmacias: vencimientos, tramería, recetas
   farmacia: ["FARMACIA"],
+  // AutoPaint: talleres de desabolladura y pintura (cada pantalla se suma aquí cuando se construye)
+  "ap-vehiculos": ["AUTOPAINT"],
+  "ap-recepcion": ["AUTOPAINT"],
+  "ap-cotizaciones": ["AUTOPAINT"],
+  "ap-ordenes": ["AUTOPAINT"],
+  "ap-materiales": ["AUTOPAINT"],
+  "ap-entrega": ["AUTOPAINT"],
+  "ap-inicio": ["AUTOPAINT"],
+  "ap-formulas": ["AUTOPAINT"],
+  "ap-rentabilidad": ["AUTOPAINT"],
 };
 
 /** ¿Esta pantalla corresponde a ese tipo de negocio? Con el tipo todavía desconocido (cargando o sin conexión) no se esconde nada. */
