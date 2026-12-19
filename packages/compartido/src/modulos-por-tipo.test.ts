@@ -65,4 +65,11 @@ describe("pantallas por tipo de negocio", () => {
     expect(seccionDisponible("apartados", "MUEBLERIA")).toBe(true);
     expect(seccionDisponible("ventas", "TIENDA", ["BOUTIQUE"])).toBe(true);
   });
+
+  it("el módulo FERRETERIA enciende las entregas en una tienda, y nada más", () => {
+    expect(seccionDisponible("entregas", "TIENDA", ["FERRETERIA"])).toBe(true);
+    expect(seccionDisponible("entregas", "TIENDA", [])).toBe(false);
+    for (const id of ["planes", "cobranza", "mora", "apartados", "farmacia"]) expect(seccionDisponible(id, "TIENDA", ["FERRETERIA"])).toBe(false);
+    expect(seccionDisponible("entregas", "MUEBLERIA")).toBe(true);
+  });
 });

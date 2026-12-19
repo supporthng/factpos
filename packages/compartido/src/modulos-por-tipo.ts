@@ -41,6 +41,8 @@ export const SECCIONES_POR_MODULO: Readonly<Record<string, readonly string[]>> =
   CELULARES: ["planes", "cobranza", "mora"],
   // La tienda de ropa aparta la prenda y la va cobrando por abonos (la mercancía queda reservada hasta completar o cancelar)
   BOUTIQUE: ["apartados"],
+  // La ferretería despacha a la obra o a la casa del cliente (programación, chofer y hoja de ruta)
+  FERRETERIA: ["entregas"],
 };
 
 /** ¿Esta pantalla corresponde a ese tipo de negocio (o a un módulo que la enciende)? Con el tipo todavía desconocido (cargando o sin conexión) no se esconde nada. */
