@@ -1,6 +1,6 @@
 import { Decimal } from "decimal.js";
 import { calcularLinea, totalizar, type LineaCalculada, type TotalesVenta } from "./impuestos.js";
-import { mejorOferta, ofertaVigente, aplicarCupon, type Oferta, type Cupon, type ResultadoOferta } from "./promociones.js";
+import { mejorOferta, ofertaVigente, aplicarCupon, descuentosSegundoA, type Oferta, type Cupon, type ResultadoOferta } from "./promociones.js";
 
 /**
  * Motor único de cotización.
@@ -82,6 +82,18 @@ export function cotizarCarrito(lineas: LineaCarrito[], cupon: Cupon | null = nul
     const neto = bruto.minus(manual).minus(oferta?.descuento ?? 0).minus(nivelDesc);
     if (neto.lt(0)) throw new ErrorCarrito(`El descuento de ${l.nombre} supera el importe`);
     return { l, oferta, manual, neto, nivelDesc };
+  });
+
+  // «El segundo a X %»: oferta entre líneas (varias tallas y colores del mismo modelo); no se acumula con otra oferta ni con descuento manual
+  const segundo = descuentosSegundoA(parciales.map((x) => ({
+    cantidad: x.l.cantidad, precioUnitario: x.l.precio, ofertas: x.l.ofertas, pesable: x.l.esPesable,
+    elegible: !x.oferta && !x.manual.gt(0),
+  })), ahora);
+  segundo.forEach((r, i) => {
+    const x = parciales[i];
+    x.oferta = r;
+    x.nivelDesc = new Decimal(0);
+    x.neto = new Decimal(x.l.cantidad).mul(x.l.precio).toDecimalPlaces(2).minus(r.descuento);
   });
 
   let porLinea = parciales.map(() => "0.00");

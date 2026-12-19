@@ -41,6 +41,13 @@ describe("pantallas por tipo de negocio", () => {
   it("cada módulo que enciende pantallas es un módulo que existe", () => {
     for (const m of Object.keys(SECCIONES_POR_MODULO)) expect(MODULOS_EMPRESA as readonly string[]).toContain(m);
   });
+  it("las pantallas de AutoPaint solo las ve AUTOPAINT; los demás tipos no ven nada nuevo", () => {
+    for (const id of Object.keys(SECCIONES_POR_TIPO).filter((k) => k.startsWith("ap-"))) {
+      expect(seccionDisponible(id, "AUTOPAINT")).toBe(true);
+      for (const t of TIPOS_NEGOCIO.filter((x) => x !== "AUTOPAINT")) expect(seccionDisponible(id, t)).toBe(false);
+    }
+    for (const id of ["farmacia", "planes", "series", "servicio"]) if (id !== "series" && id !== "servicio") expect(seccionDisponible(id, "AUTOPAINT")).toBe(false);
+  });
   it("funciones de la ficha del producto", () => {
     expect(funcionProductoDisponible("valeConsumos", "DISCOTECA")).toBe(true);
     expect(funcionProductoDisponible("valeConsumos", "TIENDA")).toBe(false);

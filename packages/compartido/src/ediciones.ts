@@ -32,6 +32,6 @@ export const nombreEdicion = (id: string | null | undefined) => edicionPorId(id)
 /** Título de la ventana de la administración según el tipo de negocio: «FactPOS Farmacia», «FactPOS Mueblería»…; la tienda es FactPOS a secas. */
 const TITULO_POR_TIPO: Record<string, string> = {
   MUEBLERIA: "FactPOS Mueblería", FARMACIA: "FactPOS Farmacia", RESTAURANTE: "FactPOS Restaurante", BAR: "FactPOS Bar",
-  DISCOTECA: "FactPOS Discoteca", COMIDA_RAPIDA: "FactPOS Comida rápida",
+  DISCOTECA: "FactPOS Discoteca", COMIDA_RAPIDA: "FactPOS Comida rápida", AUTOPAINT: "FactPOS AutoPaint",
 };
 export const tituloPorTipo = (tipo: string | null | undefined) => TITULO_POR_TIPO[tipo ?? ""] ?? "FactPOS";

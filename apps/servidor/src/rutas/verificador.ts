@@ -222,6 +222,7 @@ export async function rutasVerificador(app: FastifyInstance) {
       : o.tipo === "PRECIO_ESPECIAL" ? `Precio especial ${formatoRD(o.valor)}`
       : o.tipo === "LLEVA_PAGA" ? `Lleve ${o.lleva}, pague ${o.paga}`
       : o.tipo === "PAQUETE" ? `${o.lleva} por ${formatoRD(o.valor)}`
+      : o.tipo === "SEGUNDO_A" ? `El segundo a ${Number(o.valor)}% de descuento`
       : `Desde ${Number(o.cantidadMinima)} unidades a ${formatoRD(o.valor)} c/u`;
     const precioOferta = (o: any, precio: string | null) => {
       if (precio === null) return null;
