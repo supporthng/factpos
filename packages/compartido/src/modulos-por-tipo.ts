@@ -35,10 +35,12 @@ export const SECCIONES_POR_TIPO: Readonly<Record<string, readonly TipoNegocio[]>
 
 /**
  * Pantallas que un módulo enciende aunque el tipo de negocio no las traiga: la tienda de celulares (módulo CELULARES) vende a cuotas,
- * con planes de financiamiento, cobranza y mora, que de otro modo son de la mueblería. Un tipo que ya tenía la pantalla sigue igual.
+ * con planes de financiamiento, cobranza y mora, que de otro modo son de la mueblería; la boutique (módulo BOUTIQUE) aparta la ropa con abonos. Un tipo que ya tenía la pantalla sigue igual.
  */
 export const SECCIONES_POR_MODULO: Readonly<Record<string, readonly string[]>> = {
   CELULARES: ["planes", "cobranza", "mora"],
+  // La tienda de ropa aparta la prenda y la va cobrando por abonos (la mercancía queda reservada hasta completar o cancelar)
+  BOUTIQUE: ["apartados"],
 };
 
 /** ¿Esta pantalla corresponde a ese tipo de negocio (o a un módulo que la enciende)? Con el tipo todavía desconocido (cargando o sin conexión) no se esconde nada. */
