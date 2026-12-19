@@ -1,4 +1,4 @@
-import { SelectorComprobante, ClienteFiscalRapido, exigeDocumento, tieneDocumentoFiscal, type TipoComprobante } from "./Comprobante";
+import { SelectorComprobante, ClienteFiscalRapido, exigeDocumento, tieneDocumentoFiscal, sinSecuencia, etiquetaTipo, alternativasTipo, type TipoComprobante } from "./Comprobante";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Decimal } from "decimal.js";
 import type { Cupon } from "@factpos/compartido";
@@ -336,6 +336,16 @@ export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, pro
         </div>
       )}
       {(error || msg) && <p className="error">{error || msg}</p>}
+      {!error && sinSecuencia(msg) && (
+        <div className="aviso-secuencia" style={{ display: "grid", gap: 6 }}>
+          <span>{`Este negocio no tiene secuencia de ${etiquetaTipo(tipoFactura)} disponible. Cambie el comprobante o pida a la administración que cargue la secuencia (Fiscal › Comprobantes).`}</span>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {alternativasTipo(tipoFactura).map((t) => (
+              <button key={t} type="button" className="boton" onClick={() => { setMsg(""); elegirTipo(t); }}>Cobrar con {etiquetaTipo(t)}</button>
+            ))}
+          </div>
+        </div>
+      )}
       <button className="boton cobrar" disabled={!!error || enviando} onClick={cobrar}>
         {enviando ? "Registrando…" : "Confirmar cobro (Enter)"}
       </button>

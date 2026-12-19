@@ -33,6 +33,14 @@ export const LIMITE_CONSUMO_SIN_IDENTIFICAR = 250_000;
 /** ¿La caja debe exigir RNC o cédula del cliente para cobrar? Crédito fiscal, régimen especial, gubernamental y exportaciones, siempre; consumo solo desde RD$250,000. */
 export const exigeDocumento = (t: TipoComprobante, total: string | number): boolean =>
   t === "SIN" ? false : t === "E32" || t === "B02" ? Number(total) >= LIMITE_CONSUMO_SIN_IDENTIFICAR : true;
+/** ¿El error del servidor dice que no hay secuencia (e-CF o NCF) para el comprobante elegido? */
+export const sinSecuencia = (msg: string): boolean => /No hay secuencias e-NCF|No hay rango [BE]\d{2} vigente/.test(msg);
+/** Nombre corto del comprobante para avisos al cajero. */
+export const etiquetaTipo = (t: TipoComprobante): string =>
+  ({ E31: "e-CF Crédito fiscal (E31)", E32: "e-CF Consumo (E32)", B01: "NCF Crédito fiscal (B01)", B02: "NCF Consumo (B02)" } as Record<string, string>)[t] ?? t;
+/** Otros comprobantes del mismo uso (consumo ↔ consumo, crédito fiscal ↔ crédito fiscal) que el cajero puede probar. */
+export const alternativasTipo = (t: TipoComprobante): TipoComprobante[] =>
+  t === "E32" ? ["B02"] : t === "B02" ? ["E32"] : t === "E31" ? ["B01"] : t === "B01" ? ["E31"] : [];
 export const tieneDocumentoFiscal = (c: Cliente | null) => !!c && ["RNC", "CEDULA"].includes(c.tipoDocumento) && !!c.documento;
 
 /** Primero la familia (e-CF · NCF · Sin comprobante) y, debajo, el tipo dentro de ella. */
