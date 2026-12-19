@@ -12,7 +12,7 @@ import { Decimal } from "decimal.js";
  *     el servidor lo vuelve a calcular para guardar la venta.
  */
 
-export type TipoOferta = "PORCENTAJE" | "PRECIO_ESPECIAL" | "LLEVA_PAGA" | "POR_VOLUMEN" | "PAQUETE";
+export type TipoOferta = "PORCENTAJE" | "PRECIO_ESPECIAL" | "LLEVA_PAGA" | "POR_VOLUMEN" | "PAQUETE" | "SEGUNDO_A";
 
 export interface Oferta {
   id: string;
@@ -105,6 +105,9 @@ export function descuentoOferta(o: Oferta, l: LineaParaOferta): Decimal {
 
   let desc: Decimal;
   switch (o.tipo) {
+    case "SEGUNDO_A":
+      // Es una oferta entre líneas (por modelo o categoría): la calcula descuentosSegundoA, no cada línea por separado
+      return new Decimal(0);
     case "PORCENTAJE":
       desc = r2(bruto.mul(D(o.valor)).div(100));
       break;
@@ -134,6 +137,64 @@ export function descuentoOferta(o: Oferta, l: LineaParaOferta): Decimal {
     }
   }
   return Decimal.min(Decimal.max(desc, 0), bruto);
+}
+
+export interface LineaParaSegundoA {
+  cantidad: Decimal.Value;
+  precioUnitario: Decimal.Value;
+  /** Ofertas que alcanzan a esta línea */
+  ofertas: Oferta[];
+  /** false si la línea ya tiene otra oferta o un descuento manual (no se acumulan) */
+  elegible: boolean;
+  /** Solo cantidades enteras */
+  pesable?: boolean;
+}
+
+/**
+ * «El segundo a X %»: con las unidades de TODAS las líneas que cubre la oferta (las tallas y colores de un modelo,
+ * o una categoría) se arman parejas de la más cara a la más barata; la segunda de cada pareja lleva X % de descuento.
+ * Con 3 piezas, una pareja y una pieza sola a precio normal. Una línea que ya tiene otra oferta o descuento manual no entra.
+ * Devuelve el descuento por índice de línea.
+ */
+export function descuentosSegundoA(lineas: LineaParaSegundoA[], ahora = new Date()): Map<number, ResultadoOferta> {
+  const out = new Map<number, ResultadoOferta>();
+  const ofertas = new Map<string, Oferta>();
+  lineas.forEach((l) => l.elegible && l.ofertas.forEach((o) => {
+    if (o.tipo === "SEGUNDO_A" && ofertaVigente(o, ahora)) ofertas.set(o.id, o);
+  }));
+  const orden = [...ofertas.values()].sort((a, b) => b.prioridad - a.prioridad || D(b.valor).comparedTo(D(a.valor)));
+  const usadas = new Set<number>();
+  for (const o of orden) {
+    const pct = D(o.valor);
+    if (pct.lte(0) || pct.gt(100)) continue;
+    const pool = lineas
+      .map((l, i) => ({ l, i }))
+      .filter(({ l, i }) => l.elegible && !usadas.has(i) && !l.pesable && D(l.cantidad).isInteger() && D(l.cantidad).gt(0) && l.ofertas.some((x) => x.id === o.id))
+      .sort((a, b) => D(b.l.precioUnitario).comparedTo(D(a.l.precioUnitario)) || a.i - b.i);
+    let pos = 0;
+    let hubo = false;
+    const parcial: { i: number; seg: number; desc: Decimal }[] = [];
+    for (const { l, i } of pool) {
+      const n = D(l.cantidad).toNumber();
+      const seg = Math.floor((pos + n) / 2) - Math.floor(pos / 2); // unidades en posición par dentro de la línea
+      pos += n;
+      if (seg > 0) {
+        const desc = r2(D(l.precioUnitario).mul(seg).mul(pct).div(100));
+        if (desc.gt(0)) { parcial.push({ i, seg, desc }); hubo = true; }
+      }
+    }
+    if (!hubo) continue;
+    for (const { i } of pool) usadas.add(i);
+    for (const { i, seg, desc } of parcial) {
+      const cant = D(lineas[i].cantidad);
+      const bruto = r2(cant.mul(lineas[i].precioUnitario));
+      out.set(i, {
+        ofertaId: o.id, nombre: o.nombre, descuento: desc.toFixed(2),
+        precioEfectivo: bruto.minus(desc).div(cant).toFixed(4), unidades: String(seg), agotada: false,
+      });
+    }
+  }
+  return out;
 }
 
 /** Elige la oferta que más descuento da; en empate, la de mayor prioridad. */
