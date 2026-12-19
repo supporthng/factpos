@@ -58,4 +58,10 @@ describe("ediciones", () => {
     expect(tituloPorTipo(null)).toBe("FactPOS");
     for (const t of TIPOS_NEGOCIO) expect(tituloPorTipo(t).startsWith("FactPOS")).toBe(true);
   });
+
+  it("ferretería es una edición de tienda que enciende su módulo", () => {
+    expect(edicionPorId("FERRETERIA")?.tipoNegocio).toBe("TIENDA");
+    expect(edicionPorId("FERRETERIA")?.modulos).toEqual(["FERRETERIA"]);
+    expect(nombreEdicion("FERRETERIA")).toBe("FactPOS Ferretería");
+  });
 });

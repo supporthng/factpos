@@ -135,6 +135,14 @@ function ModulosExtra() {
         <p className="suave" style={{ margin: "6px 0 0" }}>Agrega «Modelos y tallas» en Inventario.</p>
       </div>
       <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
+        <h3 style={{ marginTop: 0 }}>Ferretería y materiales</h3>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="checkbox" checked={d.extra.includes("FERRETERIA")} onChange={(e) => void cambiar("FERRETERIA", e.target.checked)} />
+          <span>Este negocio despacha materiales a la obra o a la casa del cliente (entregas con chofer y hoja de ruta)</span>
+        </label>
+        <p className="suave" style={{ margin: "6px 0 0" }}>Agrega «Entregas» en Ventas. Las cotizaciones y las cuentas por cobrar a contratistas ya están en el sistema.</p>
+      </div>
+      <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
         <h3 style={{ marginTop: 0 }}>Celulares y electrónica</h3>
         <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input type="checkbox" checked={d.extra.includes("CELULARES")} onChange={(e) => void cambiar("CELULARES", e.target.checked)} />

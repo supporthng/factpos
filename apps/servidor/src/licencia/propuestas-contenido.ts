@@ -366,6 +366,32 @@ export const PROPUESTAS: PropuestaTipo[] = [
     ],
     viñetas: ["Modelos con tallas y colores", "Etiquetas con código de barras", "Existencia por talla y sucursal", "Aviso de lo que no se vende"],
   },
+  // ------------------------------------------------------------------------------------------ Ferretería
+  {
+    id: "FERRETERIA", slug: "ferreteria", nombre: "FactPOS Ferretería",
+    para: "Para ferreterías y tiendas de materiales de construcción, con una o varias sucursales",
+    titulo: "Cotice, venda a crédito y despache a la obra",
+    resumen: "Todo lo del punto de venta, más cotizaciones para el contratista, ventas a crédito con su estado de cuenta y entregas programadas con chofer y hoja de ruta.",
+    retos: [
+      { t: "«Cuánto me sale esta obra»", d: "Arme la cotización con los materiales y entréguela al cliente; cuando decide, se convierte en pedido y se factura desde la caja." },
+      { t: "Contratistas que compran a crédito", d: "Cada cliente con su límite, sus facturas pendientes y su estado de cuenta." },
+      { t: "Materiales que se venden de varias formas", d: "El mismo producto por unidad, por caja o por quintal, cada presentación con su precio." },
+      { t: "Pedidos que hay que llevar", d: "Programe la entrega con fecha, franja y chofer, y entregue al chofer un documento sin precios." },
+    ],
+    areas: [
+      { nombre: "Ventas", titulo: "Cotizar y vender", intro: "Del presupuesto al pedido y a la factura.", tarjetas: [
+        { i: "📝", t: "Cotizaciones", d: "Presupuesto con los materiales de la obra, que se convierte en pedido y se factura desde la caja sin volver a escribirlo." },
+        { i: "📦", t: "Presentaciones", d: "Unidad, caja, quintal u otra medida, cada una con su precio y su código." },
+        { i: "💳", t: "Venta a crédito", d: "Cuentas por cobrar por cliente, con límite y estado de cuenta." },
+      ] },
+      { nombre: "Entregas", titulo: "Despacho a la obra", intro: "Que cada pedido llegue donde es.", tarjetas: [
+        { i: "🚚", t: "Entregas programadas", d: "Dirección de la obra, fecha, franja y chofer, con estados desde programada hasta entregada." },
+        { i: "🧾", t: "Documento de entrega", d: "El chofer lleva lo que entrega, sin precios ni saldos, y queda quién recibió." },
+        { i: "🗺️", t: "Hoja de ruta del día", d: "Todas las entregas de la jornada en el orden de la ruta." },
+      ] },
+    ],
+    viñetas: ["Cotizaciones que se convierten en pedido y factura", "Venta a crédito con estado de cuenta", "Entregas a la obra con chofer y hoja de ruta", "Existencia por sucursal"],
+  },
   // ------------------------------------------------------------------------------------------ Celulares
   {
     id: "CELULARES", slug: "celulares", nombre: "FactPOS Celulares",
