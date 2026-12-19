@@ -53,6 +53,7 @@ import { ClientesCaja } from "./Clientes";
 import { TurnoCaja } from "./Turno";
 import { MovimientosCaja, PagoFactura } from "./Caja";
 import { Facturas, Pausadas, PinSupervisor, PrecioVariable, type Aprobacion, type VentaPausada } from "./Operaciones";
+import { SeriesEquipo } from "./SeriesEquipo";
 import { AbrirGaveta, AjustesTerminal, CambiarPrecio, ConfirmarCancelar, Cotizacion as CotizacionImpresa, DescuentoVenta, Existencias, NotaVenta, repartir } from "./Herramientas";
 import type { MetodoPago } from "./Cobro";
 import { PanelPedidos, type PedidoDetalle } from "./Pedidos";
@@ -67,12 +68,14 @@ export interface Cliente {
 }
 interface Linea {
   prod: ProductoCatalogo; cantidad: string; descuentoManual?: string; motivoDescuento?: string; precioVariable?: string;
+  /** IMEI o números de serie de esta línea (solo tiendas con el módulo CELULARES): uno por unidad */
+  series?: string[];
   /** Precio bajado en caja con aprobación (se cobra como descuento) */
   precioCambiado?: string;
 }
 
 type Modal = null | "precio" | "buscar" | "cliente" | "cupon" | "cobro" | "delivery" | "turno" | "ticket" | "descuento" | "facturas" | "facturasPin" | "pausadas"
-  | "cuentas" | "barra" | "aforo" | "pedidos" | "porCobrar" | "cambiarPrecio" | "nota" | "cotizacion" | "existencias" | "gaveta" | "cancelar" | "ajustes" | "consulta" | "salida" | "pagoFactura";
+  | "cuentas" | "barra" | "aforo" | "pedidos" | "porCobrar" | "cambiarPrecio" | "nota" | "cotizacion" | "existencias" | "gaveta" | "cancelar" | "ajustes" | "consulta" | "salida" | "pagoFactura" | "series";
 
 /**
  * Pantalla de venta. Todo lo que pasa mientras se escanea ocurre en memoria:
@@ -293,6 +296,8 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
 
   // Reglas de la ficha del producto, revisadas en memoria (sin ir al servidor)
   const [pendiente, setPendiente] = useState<{ prod: ProductoCatalogo; cantidad: string; precio?: string } | null>(null);
+  const [pendienteSeries, setPendienteSeries] = useState<{ prod: ProductoCatalogo; cantidad: string; precio?: string } | null>(null);
+  const pideSeries = (prod: ProductoCatalogo) => !!config.modulosExtra?.includes("CELULARES") && !!prod.usaSeries;
 
   /** Unidades base que pediría la venta de este producto si se suman `extra` unidades de la presentación. */
   const demanda = (ls: Linea[], prod: ProductoCatalogo, extra: number) =>
@@ -326,7 +331,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
     return caben;
   };
 
-  const agregar = (prod: ProductoCatalogo, cantidad: string, precioDado?: string) => {
+  const agregar = (prod: ProductoCatalogo, cantidad: string, precioDado?: string, series?: string[]) => {
     if (!prod.precioVariable && precioPara(prod, nivelPrecio, catalogo!.nivelPredeterminado).precio === null) {
       return avisar(`${prod.nombre} no tiene precio`);
     }
@@ -337,9 +342,15 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
     const permitida = cantidadPermitida(lineas, prod, Number(cantidad));
     if (permitida <= 0) return;
     if (permitida < Number(cantidad)) cantidad = String(permitida);
+    // Equipo con IMEI (tienda de celulares): se piden las series antes de agregarlo; cada línea lleva las suyas y no se junta con otra
+    if (pideSeries(prod) && !series) {
+      if (!Number.isInteger(Number(cantidad))) return avisar(`${prod.nombre} lleva IMEI: la cantidad debe ser entera`);
+      setPendienteSeries({ prod, cantidad, precio: precioDado });
+      return setModal("series");
+    }
     setLineas((ls) => {
       // Mismo producto no pesable y de precio fijo: suma a la línea existente
-      const i = prod.esPesable || prod.precioVariable ? -1 : ls.findIndex((l) => l.prod.presentacionId === prod.presentacionId);
+      const i = prod.esPesable || prod.precioVariable || series ? -1 : ls.findIndex((l) => l.prod.presentacionId === prod.presentacionId);
       if (i >= 0) {
         const n = [...ls];
         n[i] = { ...n[i], cantidad: String(Number(n[i].cantidad) + Number(cantidad)) };
@@ -347,7 +358,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
         return n;
       }
       setSel(ls.length);
-      return [...ls, { prod, cantidad, ...(precioDado ? { precioVariable: precioDado } : {}) }];
+      return [...ls, { prod, cantidad, ...(precioDado ? { precioVariable: precioDado } : {}), ...(series ? { series } : {}) }];
     });
   };
 
@@ -786,6 +797,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
                     <span className="pv-etiquetas">
                       {l.prod.codigos[0] && <span className="pv-codigo" title="Código de barras">{l.prod.codigos[0]}</span>}
                       <span className="pv-precio-mini pv-precio-editable" title="Doble toque: cambiar precio" onDoubleClick={(e) => abrirPrecio(e, i)}>{rd(precio)}{l.prod.esPesable ? "/lb" : " c/u"}</span>
+                      {l.series?.length ? <span className="pv-codigo" title="IMEI o serie">IMEI {l.series.join(" · ")}</span> : null}
                       {c?.oferta && <em className="t-oferta">{c.oferta.nombre}{c.oferta.agotada && ` · solo ${Number(c.oferta.unidades)} en oferta`}</em>}
                       {l.precioCambiado && <em className="t-desc">Precio cambiado a {rd(l.precioCambiado)}</em>}
                       {l.descuentoManual && !l.precioCambiado && <em className="t-desc">Descuento aprobado</em>}
@@ -935,7 +947,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
 
       {modal === "buscar" && catalogo && (
         <Buscar catalogo={catalogo} inicial={busqueda} nivel={nivelPrecio}
-          onElegir={(p) => { agregar(p, "1"); setModal(null); }} onCerrar={() => setModal(null)} />
+          onElegir={(p) => { setModal(null); agregar(p, "1"); }} onCerrar={() => setModal(null)} />
       )}
       {modal === "salida" && (
         <Modal titulo="Salida de efectivo" ancho onCerrar={() => setModal(null)}>
@@ -958,7 +970,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
         <Cobro
           ajustes={ajustes} usuario={usuario} cliente={cliente} cupon={cupon} total={cot.r.totales.total}
           propinaPct={config.propinaPct ?? 10} propinaLegal={cuentaActiva ? new Decimal(cot.r.totales.subtotal).mul((config.propinaPct ?? 10) / 100).toDecimalPlaces(2).toFixed(2) : undefined}
-          items={lineas.map((l) => ({ presentacionId: l.prod.presentacionId, cantidad: l.cantidad, descuentoManual: l.descuentoManual, precioVariable: l.precioVariable, precioNuevo: l.precioCambiado }))}
+          items={lineas.map((l) => ({ presentacionId: l.prod.presentacionId, cantidad: l.cantidad, descuentoManual: l.descuentoManual, precioVariable: l.precioVariable, precioNuevo: l.precioCambiado, ...(l.series?.length ? { series: l.series } : {}) }))}
           aprobacionDescuento={lineas.some((l) => l.descuentoManual) ? aprobacion?.token : undefined}
           motivoDescuento={lineas.filter((l) => l.motivoDescuento).map((l) => `${l.prod.nombre}: ${l.motivoDescuento}`).join("; ") || undefined}
           metodo={metodo}
@@ -1031,6 +1043,12 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
       )}
       {ticketAuto && <Ticket venta={ticketAuto} auto config={config} usuario={usuario} onCerrar={() => setTicketAuto(null)} />}
       {modal === "ticket" && ticketVista && <Ticket venta={ticketVista.venta} copia={ticketVista.copia} config={config} usuario={usuario} onCerrar={() => setModal(null)} />}
+      {modal === "series" && pendienteSeries && (
+        <SeriesEquipo nombre={pendienteSeries.prod.nombre} cantidad={Number(pendienteSeries.cantidad)}
+          enVenta={lineas.flatMap((l) => l.series ?? [])}
+          onAceptar={(series) => { const p = pendienteSeries; setPendienteSeries(null); setModal(null); agregar(p.prod, p.cantidad, p.precio, series); }}
+          onCerrar={() => { setPendienteSeries(null); setModal(null); }} />
+      )}
       {modal === "precio" && pendiente && (
         <PrecioVariable nombre={pendiente.prod.nombre} min={pendiente.prod.precioVariableMin} max={pendiente.prod.precioVariableMax}
           sugerido={precioPara(pendiente.prod, nivelPrecio, catalogo!.nivelPredeterminado).precio}
@@ -1080,7 +1098,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
           onCerrar={() => setModal(null)} />
       )}
       {modal === "existencias" && catalogo && (
-        <Existencias catalogo={catalogo} nivel={nivelPrecio} onAgregar={(p) => { agregar(p, "1"); setModal(null); }} onCerrar={() => setModal(null)} />
+        <Existencias catalogo={catalogo} nivel={nivelPrecio} onAgregar={(p) => { setModal(null); agregar(p, "1"); }} onCerrar={() => setModal(null)} />
       )}
       {modal === "gaveta" && (
         <AbrirGaveta ajustes={ajustes} usuario={usuario} onListo={(sup) => { setModal(null); avisar(`Gaveta abierta · autorizó ${sup}`, "ok"); }} onCerrar={() => setModal(null)} />
@@ -1332,11 +1350,12 @@ function EstadoServidor() {
 
 /** Cantidad de la línea: − [n] +, y se puede escribir. Enter o salir del campo la confirma. */
 function CeldaCantidad({ linea, onMenos, onMas, onFijar, onListo }: {
-  linea: { cantidad: string; prod: ProductoCatalogo }; onMenos: () => void; onMas: () => void; onFijar: (v: string) => void; onListo: () => void;
+  linea: { cantidad: string; prod: ProductoCatalogo; series?: string[] }; onMenos: () => void; onMas: () => void; onFijar: (v: string) => void; onListo: () => void;
 }) {
   const [valor, setValor] = useState(linea.cantidad);
   useEffect(() => setValor(linea.cantidad), [linea.cantidad]);
   if (linea.prod.esPesable) return <span className="celda-peso">{Number(linea.cantidad).toFixed(3)} <small>lb</small></span>;
+  if (linea.series?.length) return <span className="celda-peso">{linea.cantidad} <small>und</small></span>; // con IMEI la cantidad es la de series: para cambiarla se quita la línea
   const confirmar = () => { if (valor !== linea.cantidad) onFijar(valor); };
   return (
     <span className="celda-cantidad" onClick={(e) => e.stopPropagation()}>
