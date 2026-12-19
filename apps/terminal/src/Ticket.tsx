@@ -1,4 +1,4 @@
-import { formatoTicket, medidasTicket, paginaTicket } from "@factpos/compartido";
+import { formatoTicket, medidasTicket, paginaTicket, svgCode128, esCode128B } from "@factpos/compartido";
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { rd } from "./api";
@@ -72,6 +72,9 @@ export function Ticket({ venta, copia = false, auto = false, config, usuario, on
   config: ConfigCaja; usuario: Usuario; onCerrar: () => void;
 }) {
   const [qr, setQr] = useState("");
+  // Ticket de regalo: la misma compra sin precios, para que quien recibe el regalo pueda cambiarlo
+  const [regalo, setRegalo] = useState(false);
+  const puedeRegalo = venta.tipoDocumento !== "E34" && venta.tipoDocumento !== "ANU" && venta.lineas.length > 0;
   const fmt = formatoTicket(config.marca.formato);
   const med = medidasTicket(fmt);
   useEffect(() => {
@@ -96,10 +99,13 @@ export function Ticket({ venta, copia = false, auto = false, config, usuario, on
     const h = (e: KeyboardEvent) => {
       if (e.key === "Enter") { e.preventDefault(); imprimir(); }
       if (e.key === "Escape") onCerrar();
+      if (puedeRegalo && (e.key === "g" || e.key === "G") && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); setRegalo((r) => !r); }
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, [onCerrar]);
+  }, [onCerrar, puedeRegalo]);
+
+  const referencia = venta.fiscal?.encf ?? venta.numeroDocumento ?? venta.numero;
 
   return (
     <div className={"fondo-modal" + (auto ? " ticket-auto" : "")} onMouseDown={onCerrar} aria-hidden={auto || undefined}>
@@ -107,6 +113,25 @@ export function Ticket({ venta, copia = false, auto = false, config, usuario, on
         {!copia && venta.tipoDocumento !== "E34" && venta.tipoDocumento !== "ANU" && Number(venta.cambio) > 0 && <div className="cambio-grande centro">Cambio: {rd(venta.cambio)}</div>}
         {(venta.tipoDocumento === "E34" || venta.tipoDocumento === "ANU") && <div className="centro aviso-devolucion">Devolver al cliente: <b>{rd(venta.total)}</b></div>}
         <style>{`@media print { @page { size: ${paginaTicket(fmt).size}; margin: ${paginaTicket(fmt).margen}; } }`}</style>
+        {regalo ? (
+          <div className="ticket" id="ticket" style={{ width: med.ancho, fontSize: med.letra }}>
+            <EncabezadoTicket config={config} />
+            <div className="t-linea" />
+            <div className="t-centro"><b className="t-grande">TICKET DE REGALO</b></div>
+            <div className="t-fila"><span>Fecha de compra</span><span>{fechaRD(venta.fecha)}</span></div>
+            <div className="t-fila"><span>Factura</span><b>{referencia}</b></div>
+            <div className="t-linea" />
+            {venta.lineas.map((l, i) => (
+              <div key={i} className="t-item">
+                <div>{l.descripcion}</div>
+                <div className="t-fila"><span>Cantidad</span><span>{Number(l.cantidad) % 1 ? Number(l.cantidad).toFixed(3) : l.cantidad}</span></div>
+              </div>
+            ))}
+            <div className="t-linea" />
+            {esCode128B(referencia) && <div className="t-centro" style={{ height: 44 }} dangerouslySetInnerHTML={{ __html: svgCode128(referencia, 2, 40).replace(/width="\d+" height="\d+"/, 'width="100%" height="100%" preserveAspectRatio="none"') }} />}
+            <div className="t-centro t-nota">Presente este ticket para cambiar su regalo.</div>
+          </div>
+        ) : (
         <div className="ticket" id="ticket" style={{ width: med.ancho, fontSize: med.letra }}>
           <EncabezadoTicket config={config} fiscal={!!venta.fiscal} />
           <div className="t-linea" />
@@ -188,9 +213,11 @@ export function Ticket({ venta, copia = false, auto = false, config, usuario, on
             {fmt.pieExtra && <div className="t-pie t-nota">{fmt.pieExtra}</div>}
           </div>
         </div>
+        )}
         <div className="acciones-ticket">
           <button className="boton fantasma" onClick={onCerrar}>Nueva venta (Esc)</button>
-          <button className="boton primario" onClick={() => imprimir()}>Imprimir (Enter)</button>
+          {puedeRegalo && <button className="boton" onClick={() => setRegalo((r) => !r)}>{regalo ? "Ver el ticket normal (G)" : "Ticket de regalo (G)"}</button>}
+          <button className="boton primario" onClick={() => imprimir()}>{regalo ? "Imprimir regalo (Enter)" : "Imprimir (Enter)"}</button>
         </div>
       </div>
     </div>
