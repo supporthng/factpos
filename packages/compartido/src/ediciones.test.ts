@@ -25,6 +25,11 @@ describe("ediciones", () => {
     }
     expect(nombreEdicion("BARBERIA")).toBe("FactPOS Barbería");
   });
+  it("celulares es una edición de tienda que enciende su módulo", () => {
+    expect(edicionPorId("CELULARES")?.tipoNegocio).toBe("TIENDA");
+    expect(edicionPorId("CELULARES")?.modulos).toEqual(["CELULARES"]);
+    expect(nombreEdicion("CELULARES")).toBe("FactPOS Celulares");
+  });
   it("boutique enciende solo su módulo", () => {
     expect(edicionPorId("BOUTIQUE")?.modulos).toEqual(["BOUTIQUE"]);
     expect(nombreEdicion("BOUTIQUE")).toBe("FactPOS Boutique");

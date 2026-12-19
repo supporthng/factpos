@@ -135,6 +135,14 @@ function ModulosExtra() {
         <p className="suave" style={{ margin: "6px 0 0" }}>Agrega «Modelos y tallas» en Inventario.</p>
       </div>
       <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
+        <h3 style={{ marginTop: 0 }}>Celulares y electrónica</h3>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="checkbox" checked={d.extra.includes("CELULARES")} onChange={(e) => void cambiar("CELULARES", e.target.checked)} />
+          <span>Este negocio vende equipos con IMEI y también a cuotas (planes de financiamiento, cobranza y mora)</span>
+        </label>
+        <p className="suave" style={{ margin: "6px 0 0" }}>Agrega «Planes de financiamiento», «Cobranza en ruta» y «Mora y recuperación» en Finanzas. Las series con IMEI y el servicio técnico ya están en Ventas.</p>
+      </div>
+      <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
         <h3 style={{ marginTop: 0 }}>Gomera y venta de neumáticos</h3>
         <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input type="checkbox" checked={d.extra.includes("GOMERA")} onChange={(e) => void cambiar("GOMERA", e.target.checked)} />

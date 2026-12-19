@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { seccionDisponible, funcionProductoDisponible, SECCIONES_POR_TIPO } from "./modulos-por-tipo.js";
+import { seccionDisponible, funcionProductoDisponible, SECCIONES_POR_TIPO, SECCIONES_POR_MODULO } from "./modulos-por-tipo.js";
+import { MODULOS_EMPRESA } from "./modulos-empresa.js";
 import { TIPOS_NEGOCIO } from "./tipo-negocio.js";
 
 describe("pantallas por tipo de negocio", () => {
@@ -26,6 +27,19 @@ describe("pantallas por tipo de negocio", () => {
       expect(seccionDisponible(id, "FARMACIA")).toBe(false);
       expect(seccionDisponible(id, "BAR")).toBe(false);
     }
+  });
+  it("el módulo CELULARES enciende planes, cobranza y mora en una tienda, y nada más", () => {
+    for (const id of ["planes", "cobranza", "mora"]) {
+      expect(seccionDisponible(id, "TIENDA")).toBe(false); // la tienda sin el módulo queda como siempre
+      expect(seccionDisponible(id, "TIENDA", [])).toBe(false);
+      expect(seccionDisponible(id, "TIENDA", ["GOMERA"])).toBe(false);
+      expect(seccionDisponible(id, "TIENDA", ["CELULARES"])).toBe(true);
+    }
+    for (const id of ["entregas", "apartados", "farmacia"]) expect(seccionDisponible(id, "TIENDA", ["CELULARES"])).toBe(false);
+    expect(seccionDisponible("mora", "MUEBLERIA")).toBe(true);
+  });
+  it("cada módulo que enciende pantallas es un módulo que existe", () => {
+    for (const m of Object.keys(SECCIONES_POR_MODULO)) expect(MODULOS_EMPRESA as readonly string[]).toContain(m);
   });
   it("las pantallas de AutoPaint solo las ve AUTOPAINT; los demás tipos no ven nada nuevo", () => {
     for (const id of Object.keys(SECCIONES_POR_TIPO).filter((k) => k.startsWith("ap-"))) {
