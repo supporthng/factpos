@@ -366,6 +366,61 @@ export const PROPUESTAS: PropuestaTipo[] = [
     ],
     viñetas: ["Modelos con tallas y colores", "Etiquetas con código de barras", "Existencia por talla y sucursal", "Aviso de lo que no se vende"],
   },
+  // ------------------------------------------------------------------------------------------ Ferretería
+  {
+    id: "FERRETERIA", slug: "ferreteria", nombre: "FactPOS Ferretería",
+    para: "Para ferreterías y tiendas de materiales de construcción, con una o varias sucursales",
+    titulo: "Cotice, venda a crédito y despache a la obra",
+    resumen: "Todo lo del punto de venta, más cotizaciones para el contratista, ventas a crédito con su estado de cuenta y entregas programadas con chofer y hoja de ruta.",
+    retos: [
+      { t: "«Cuánto me sale esta obra»", d: "Arme la cotización con los materiales y entréguela al cliente; cuando decide, se convierte en pedido y se factura desde la caja." },
+      { t: "Contratistas que compran a crédito", d: "Cada cliente con su límite, sus facturas pendientes y su estado de cuenta." },
+      { t: "Materiales que se venden de varias formas", d: "El mismo producto por unidad, por caja o por quintal, cada presentación con su precio." },
+      { t: "Pedidos que hay que llevar", d: "Programe la entrega con fecha, franja y chofer, y entregue al chofer un documento sin precios." },
+    ],
+    areas: [
+      { nombre: "Ventas", titulo: "Cotizar y vender", intro: "Del presupuesto al pedido y a la factura.", tarjetas: [
+        { i: "📝", t: "Cotizaciones", d: "Presupuesto con los materiales de la obra, que se convierte en pedido y se factura desde la caja sin volver a escribirlo." },
+        { i: "📦", t: "Presentaciones", d: "Unidad, caja, quintal u otra medida, cada una con su precio y su código." },
+        { i: "💳", t: "Venta a crédito", d: "Cuentas por cobrar por cliente, con límite y estado de cuenta." },
+      ] },
+      { nombre: "Entregas", titulo: "Despacho a la obra", intro: "Que cada pedido llegue donde es.", tarjetas: [
+        { i: "🚚", t: "Entregas programadas", d: "Dirección de la obra, fecha, franja y chofer, con estados desde programada hasta entregada." },
+        { i: "🧾", t: "Documento de entrega", d: "El chofer lleva lo que entrega, sin precios ni saldos, y queda quién recibió." },
+        { i: "🗺️", t: "Hoja de ruta del día", d: "Todas las entregas de la jornada en el orden de la ruta." },
+      ] },
+    ],
+    viñetas: ["Cotizaciones que se convierten en pedido y factura", "Venta a crédito con estado de cuenta", "Entregas a la obra con chofer y hoja de ruta", "Existencia por sucursal"],
+  },
+  // ------------------------------------------------------------------------------------------ Celulares
+  {
+    id: "CELULARES", slug: "celulares", nombre: "FactPOS Celulares",
+    para: "Para tiendas de celulares, electrónica y accesorios, con una o varias sucursales",
+    titulo: "Cada equipo con su IMEI, y las cuotas bajo control",
+    resumen: "Todo lo del punto de venta, más número de serie o IMEI en cada equipo con su garantía, venta a cuotas con cobranza y mora, y servicio técnico para las reparaciones.",
+    retos: [
+      { t: "«¿Este equipo lo vendieron aquí?»", d: "Busque por IMEI y vea la factura, el cliente y hasta cuándo tiene garantía." },
+      { t: "Vender a cuotas sin perder el hilo", d: "Plan de financiamiento con inicial y calendario, y cada cuota anotada cuando se cobra." },
+      { t: "Clientes atrasados", d: "Quién debe cuota, cuánto y desde cuándo, con la ruta de cobro y la mora." },
+      { t: "Equipos en reparación", d: "Cada reparación con su orden, su estado y lo que se le cobra al cliente." },
+    ],
+    areas: [
+      { nombre: "Equipos", titulo: "Un IMEI por equipo", intro: "Cada unidad vendida queda con su número y su garantía.", tarjetas: [
+        { i: "📱", t: "IMEI y garantía", d: "Marque el producto como «lleva serie» y fije los meses de garantía de la tienda." },
+        { i: "🔎", t: "Busque por IMEI", d: "Encuentre la venta, el cliente y la garantía a partir del número." },
+        { i: "🚫", t: "Sin repetir", d: "Un mismo IMEI no se puede vender dos veces; si se devuelve, vuelve a estar disponible." },
+      ] },
+      { nombre: "Cuotas", titulo: "Venta a cuotas y cobranza", intro: "Del plan de financiamiento al cobro de cada cuota.", tarjetas: [
+        { i: "🗓️", t: "Planes de financiamiento", d: "Cuotas, inicial y fechas de cada plan." },
+        { i: "🛵", t: "Cobranza en ruta", d: "Las cuotas del día para el cobrador, con su recorrido." },
+        { i: "⏰", t: "Mora y recuperación", d: "Clientes atrasados ordenados por lo que deben." },
+      ] },
+      { nombre: "Servicio", titulo: "Reparaciones con orden", intro: "Reciba el equipo, repárelo y cóbrelo.", tarjetas: [
+        { i: "🛠️", t: "Servicio técnico", d: "Orden de reparación con diagnóstico, estado y cobro." },
+      ] },
+    ],
+    viñetas: ["IMEI y garantía en cada equipo", "Venta a cuotas con cobranza y mora", "Servicio técnico para reparaciones", "Existencia por sucursal"],
+  },
 ];
 
 export const propuestaPorId = (id: string) => PROPUESTAS.find((p) => p.id === id);

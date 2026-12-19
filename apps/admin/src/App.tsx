@@ -43,6 +43,15 @@ const RecibosIngreso = lazy(() => import("./paginas/RecibosIngreso").then((m) =>
 const Comisiones = lazy(() => import("./paginas/Comisiones").then((m) => ({ default: m.Comisiones })));
 const Cobranza = lazy(() => import("./paginas/Cobranza").then((m) => ({ default: m.Cobranza })));
 const RutasCobro = lazy(() => import("./paginas/RutasCobro").then((m) => ({ default: m.RutasCobro })));
+const AutoPaintVehiculos = lazy(() => import("./paginas/AutoPaintVehiculos").then((m) => ({ default: m.AutoPaintVehiculos })));
+const AutoPaintCotizaciones = lazy(() => import("./paginas/AutoPaintCotizaciones").then((m) => ({ default: m.AutoPaintCotizaciones })));
+const AutoPaintOrdenes = lazy(() => import("./paginas/AutoPaintOrdenes").then((m) => ({ default: m.AutoPaintOrdenes })));
+const AutoPaintMateriales = lazy(() => import("./paginas/AutoPaintMateriales").then((m) => ({ default: m.AutoPaintMateriales })));
+const AutoPaintRentabilidad = lazy(() => import("./paginas/AutoPaintRentabilidad").then((m) => ({ default: m.AutoPaintRentabilidad })));
+const AutoPaintEntrega = lazy(() => import("./paginas/AutoPaintEntrega").then((m) => ({ default: m.AutoPaintEntrega })));
+const AutoPaintInicio = lazy(() => import("./paginas/AutoPaintInicio").then((m) => ({ default: m.AutoPaintInicio })));
+const AutoPaintFormulas = lazy(() => import("./paginas/AutoPaintFormulas").then((m) => ({ default: m.AutoPaintFormulas })));
+const AutoPaintRecepcion = lazy(() => import("./paginas/AutoPaintRecepcion").then((m) => ({ default: m.AutoPaintRecepcion })));
 const ServicioTecnico = lazy(() => import("./paginas/ServicioTecnico").then((m) => ({ default: m.ServicioTecnico })));
 const Boutique = lazy(() => import("./paginas/Boutique").then((m) => ({ default: m.Boutique })));
 const Gomera = lazy(() => import("./paginas/Gomera").then((m) => ({ default: m.Gomera })));
@@ -132,6 +141,15 @@ const SECCIONES = [
   { id: "gomera", titulo: "Neumáticos", grupo: "Inventario", C: Gomera, i: "inventario", p: ["admin.inventario"] },
   { id: "lavado", titulo: "Lavado de vehículos", grupo: "Ventas", C: Lavado, i: "ticket", p: ["admin.lavado"] },
   { id: "salon", titulo: "Citas y servicios", grupo: "Ventas", C: Salon, i: "ticket", p: ["admin.salon"] },
+  { id: "ap-inicio", titulo: "Inicio AutoPaint", grupo: "Ventas", C: AutoPaintInicio, i: "resumen", p: ["admin.autopaint"] },
+  { id: "ap-recepcion", titulo: "Recepción de vehículos", grupo: "Ventas", C: AutoPaintRecepcion, i: "ticket", p: ["admin.autopaint"] },
+  { id: "ap-cotizaciones", titulo: "Cotizaciones de taller", grupo: "Ventas", C: AutoPaintCotizaciones, i: "ticket", p: ["admin.autopaint"] },
+  { id: "ap-ordenes", titulo: "Tablero de producción", grupo: "Ventas", C: AutoPaintOrdenes, i: "resumen", p: ["admin.autopaint"] },
+  { id: "ap-materiales", titulo: "Materiales de la orden", grupo: "Ventas", C: AutoPaintMateriales, i: "inventario", p: ["admin.autopaint"] },
+  { id: "ap-rentabilidad", titulo: "Rentabilidad por vehículo", grupo: "Reportes", C: AutoPaintRentabilidad, i: "reportes", p: ["admin.autopaint"] },
+  { id: "ap-entrega", titulo: "Entrega y facturación", grupo: "Ventas", C: AutoPaintEntrega, i: "caja", p: ["admin.autopaint"] },
+  { id: "ap-formulas", titulo: "Fórmulas de color", grupo: "Inventario", C: AutoPaintFormulas, i: "precios", p: ["admin.autopaint"] },
+  { id: "ap-vehiculos", titulo: "Vehículos", grupo: "Ventas", C: AutoPaintVehiculos, i: "clientes", p: ["admin.autopaint"] },
   { id: "servicio", titulo: "Servicio técnico", grupo: "Ventas", C: ServicioTecnico, i: "traspasos", p: ["admin.servicio"] },
   { id: "entregas", titulo: "Entregas", grupo: "Ventas", C: Entregas, i: "traspasos", p: ["admin.entregas"] },
   { id: "apartados", titulo: "Apartados", grupo: "Ventas", C: Apartados, i: "ticket", p: ["admin.apartados"] },
@@ -368,7 +386,7 @@ function AppInterna() {
     );
   }
 
-  const visibles = ((enPortal ? SECCIONES_PORTAL : SECCIONES) as readonly Item[]).filter((s) => s.p.some(puede) && (!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id)) && seccionDisponible(s.id, tipoNegocio) && (s.id !== "lavado" || !!modulos?.includes("LAVADO")) && (s.id !== "gomera" || !!modulos?.includes("GOMERA")) && (s.id !== "boutique" || !!modulos?.includes("BOUTIQUE")) && (s.id !== "salon" || !!modulos?.includes("SALON")) && (enPortal || !vm.movil || vm.admin || vm.secciones.has(s.id)))
+  const visibles = ((enPortal ? SECCIONES_PORTAL : SECCIONES) as readonly Item[]).filter((s) => s.p.some(puede) && (!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id)) && seccionDisponible(s.id, tipoNegocio, modulos) && (s.id !== "lavado" || !!modulos?.includes("LAVADO")) && (s.id !== "gomera" || !!modulos?.includes("GOMERA")) && (s.id !== "boutique" || !!modulos?.includes("BOUTIQUE")) && (s.id !== "salon" || !!modulos?.includes("SALON")) && (enPortal || !vm.movil || vm.admin || vm.secciones.has(s.id)))
     .map((s): Item => (s.id === "lavado" && modulos?.includes("GOMERA") ? { ...s, titulo: "Servicios de taller" } : s));
   const grupos = [...new Set(visibles.map((s) => s.grupo))];
   const enGrupo = (g: string) => visibles.filter((s) => s.grupo === g);

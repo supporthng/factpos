@@ -43,11 +43,30 @@ async function crearVariantes(c: PoolClient, empresaId: string, usuarioId: strin
   return creadas;
 }
 
+/** Modelos con existencia que no se venden desde hace más de `dias` días (o nunca se han vendido) */
+async function modelosSinMovimiento(empresaId: string, dias: number, sucursales: string[] | null) {
+  return (await pool.query(
+    `SELECT m.id AS "modeloId", m.nombre AS modelo, m.temporada, SUM(x.cant)::text AS existencia,
+            MAX(x.ultima)::date AS "ultimaVenta"
+       FROM modelos_prenda m JOIN producto_variante v ON v.modelo_id = m.id
+       JOIN LATERAL (SELECT COALESCE((SELECT SUM(ex.cantidad) FROM existencias ex JOIN almacenes a ON a.id = ex.almacen_id JOIN sucursales s ON s.id = a.sucursal_id
+                                       WHERE ex.producto_id = v.producto_id AND s.empresa_id = $1 AND ($3::uuid[] IS NULL OR s.id = ANY($3::uuid[]))), 0) AS cant,
+                            (SELECT MAX(ve.creado_en) FROM venta_items vi JOIN ventas ve ON ve.id = vi.venta_id JOIN presentaciones ps ON ps.id = vi.presentacion_id
+                              WHERE ps.producto_id = v.producto_id) AS ultima) x ON TRUE
+      WHERE m.empresa_id = $1 AND m.activo
+      GROUP BY m.id HAVING SUM(x.cant) > 0 AND (MAX(x.ultima) IS NULL OR MAX(x.ultima) < now() - make_interval(days => $2::int))
+      ORDER BY MAX(x.ultima) NULLS FIRST, m.nombre LIMIT 200`, [empresaId, dias, sucursales])).rows as { modeloId: string; modelo: string; temporada: string | null; existencia: string; ultimaVenta: string | null }[];
+}
+
+async function exigirBoutique(empresaId: string) {
+  const r = (await pool.query<{ t: string; m: string[] }>("SELECT tipo_negocio AS t, modulos_extra AS m FROM empresas WHERE id = $1", [empresaId])).rows[0];
+  if (!r || !tieneModulo("BOUTIQUE", r.t, r.m)) throw new ErrorNegocio("El módulo de boutique no está activado: se enciende en Datos de la empresa", 409);
+}
+
 export async function rutasCentralBoutique(app: FastifyInstance) {
   app.addHook("preHandler", async (req) => {
     if (!req.url.startsWith("/central/boutique")) return;
-    const r = (await pool.query<{ t: string; m: string[] }>("SELECT tipo_negocio AS t, modulos_extra AS m FROM empresas WHERE id = $1", [empresaDe(req)])).rows[0];
-    if (!r || !tieneModulo("BOUTIQUE", r.t, r.m)) throw new ErrorNegocio("El módulo de boutique no está activado: se enciende en Datos de la empresa", 409);
+    await exigirBoutique(empresaDe(req));
   });
 
   app.get("/central/boutique/modelos", async (req) => {
@@ -201,16 +220,47 @@ export async function rutasCentralBoutique(app: FastifyInstance) {
   /** Productos con existencia que llevan más de N días sin venderse, para liquidar */
   app.get("/central/boutique/sin-movimiento", async (req) => {
     const { dias } = z.object({ dias: z.coerce.number().int().min(15).max(720).default(90) }).parse(req.query);
-    return (await pool.query(
-      `SELECT m.id AS "modeloId", m.nombre AS modelo, m.temporada, SUM(x.cant)::text AS existencia,
-              MAX(x.ultima)::date AS "ultimaVenta"
-         FROM modelos_prenda m JOIN producto_variante v ON v.modelo_id = m.id
-         JOIN LATERAL (SELECT COALESCE((SELECT SUM(ex.cantidad) FROM existencias ex JOIN almacenes a ON a.id = ex.almacen_id JOIN sucursales s ON s.id = a.sucursal_id
-                                         WHERE ex.producto_id = v.producto_id AND s.empresa_id = $1 AND ($3::uuid[] IS NULL OR s.id = ANY($3::uuid[]))), 0) AS cant,
-                              (SELECT MAX(ve.creado_en) FROM venta_items vi JOIN ventas ve ON ve.id = vi.venta_id JOIN presentaciones ps ON ps.id = vi.presentacion_id
-                                WHERE ps.producto_id = v.producto_id) AS ultima) x ON TRUE
-        WHERE m.empresa_id = $1 AND m.activo
-        GROUP BY m.id HAVING SUM(x.cant) > 0 AND (MAX(x.ultima) IS NULL OR MAX(x.ultima) < now() - make_interval(days => $2::int))
-        ORDER BY MAX(x.ultima) NULLS FIRST, m.nombre LIMIT 200`, [empresaDe(req), dias, sucursalesDe(req)])).rows;
+    return modelosSinMovimiento(empresaDe(req), dias, sucursalesDe(req));
+  });
+
+  /**
+   * Rebaja de liquidación: crea UNA oferta de porcentaje que cubre todas las tallas y colores de los modelos indicados
+   * (o, sin indicar, de todos los que llevan más de N días sin venderse). Es una oferta normal: se ve y se edita en Ofertas.
+   * Va en /central/ofertas para pedir el permiso de precios y ofertas.
+   */
+  app.post("/central/ofertas/rebaja-modelos", async (req, rep) => {
+    const e = empresaDe(req);
+    await exigirBoutique(e);
+    const b = z.object({
+      porcentaje: z.number().min(1).max(90),
+      iniciaEn: z.string().datetime({ offset: true }),
+      terminaEn: z.string().datetime({ offset: true }),
+      nombre: z.string().trim().min(3).max(80).optional(),
+      dias: z.number().int().min(15).max(720).default(90),
+      modeloIds: z.array(uuid).min(1).max(300).optional(),
+    }).refine((x) => new Date(x.terminaEn) > new Date(x.iniciaEn), "La rebaja debe terminar después de empezar").parse(req.body);
+    const modelos = b.modeloIds ?? (await modelosSinMovimiento(e, b.dias, sucursalesDe(req))).map((m) => m.modeloId);
+    if (!modelos.length) throw new ErrorNegocio("No hay modelos para rebajar", 409);
+    const r = await enTransaccion(async (c) => {
+      const prods = (await c.query<{ producto_id: string; modelo_id: string }>(
+        `SELECT v.producto_id, v.modelo_id FROM producto_variante v
+           JOIN modelos_prenda m ON m.id = v.modelo_id JOIN productos p ON p.id = v.producto_id
+          WHERE v.modelo_id = ANY($1::uuid[]) AND m.empresa_id = $2 AND m.activo AND p.activo`, [modelos, e])).rows;
+      if (!prods.length) throw new ErrorNegocio("Esos modelos no tienen tallas ni colores activos", 409);
+      const nombreModelo = b.modeloIds?.length === 1
+        ? ((await c.query<{ nombre: string }>("SELECT nombre FROM modelos_prenda WHERE id = $1 AND empresa_id = $2", [b.modeloIds[0], e])).rows[0]?.nombre ?? "")
+        : "";
+      const nombre = (b.nombre ?? (nombreModelo ? `REBAJA ${nombreModelo}` : "REBAJA DE LIQUIDACIÓN")).toLocaleUpperCase("es").slice(0, 80);
+      const id = uuidv7();
+      await c.query(
+        `INSERT INTO ofertas (id, empresa_id, nombre, tipo, valor, cantidad_minima, inicia_en, termina_en, sucursales, prioridad, mostrar_en_verificador)
+         VALUES ($1,$2,$3,'PORCENTAJE',$4,1,$5,$6,NULL,0,true)`, [id, e, nombre, b.porcentaje, b.iniciaEn, b.terminaEn]);
+      await c.query(
+        `INSERT INTO oferta_alcance (id, oferta_id, producto_id)
+         SELECT gen_random_uuid(), $1, x FROM unnest($2::uuid[]) AS x`, [id, prods.map((x) => x.producto_id)]);
+      return { id, nombre, modelos: new Set(prods.map((x) => x.modelo_id)).size, piezas: prods.length };
+    });
+    rep.code(201);
+    return r;
   });
 }

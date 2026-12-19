@@ -64,6 +64,7 @@ const TIPOS: [string, string][] = [
   ["COMIDA_RAPIDA", "Comida rápida"],
   ["MUEBLERIA", "Mueblería y electrodomésticos (venta a plazos, apartados y entregas)"],
   ["FARMACIA", "Farmacia (vencimientos, ubicación en tramería y venta con receta)"],
+  ["AUTOPAINT", "AutoPaint (taller de desabolladura y pintura: recepción, órdenes y materiales)"],
 ];
 
 /** El tipo de negocio lo fijan la instalación y la licencia: aquí solo se muestra. */
@@ -134,12 +135,36 @@ function ModulosExtra() {
         <p className="suave" style={{ margin: "6px 0 0" }}>Agrega «Modelos y tallas» en Inventario.</p>
       </div>
       <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
+        <h3 style={{ marginTop: 0 }}>Ferretería y materiales</h3>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="checkbox" checked={d.extra.includes("FERRETERIA")} onChange={(e) => void cambiar("FERRETERIA", e.target.checked)} />
+          <span>Este negocio despacha materiales a la obra o a la casa del cliente (entregas con chofer y hoja de ruta)</span>
+        </label>
+        <p className="suave" style={{ margin: "6px 0 0" }}>Agrega «Entregas» en Ventas. Las cotizaciones y las cuentas por cobrar a contratistas ya están en el sistema.</p>
+      </div>
+      <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
+        <h3 style={{ marginTop: 0 }}>Celulares y electrónica</h3>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="checkbox" checked={d.extra.includes("CELULARES")} onChange={(e) => void cambiar("CELULARES", e.target.checked)} />
+          <span>Este negocio vende equipos con IMEI y también a cuotas (planes de financiamiento, cobranza y mora)</span>
+        </label>
+        <p className="suave" style={{ margin: "6px 0 0" }}>Agrega «Planes de financiamiento», «Cobranza en ruta» y «Mora y recuperación» en Finanzas. Las series con IMEI y el servicio técnico ya están en Ventas.</p>
+      </div>
+      <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
         <h3 style={{ marginTop: 0 }}>Gomera y venta de neumáticos</h3>
         <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input type="checkbox" checked={d.extra.includes("GOMERA")} onChange={(e) => void cambiar("GOMERA", e.target.checked)} />
           <span>Este negocio vende neumáticos nuevos y usados (medida, tipo de vehículo, DOT y ubicación en el almacén)</span>
         </label>
         <p className="suave" style={{ margin: "6px 0 0" }}>Agrega «Neumáticos» en Inventario. Para los pinchazos, montaje y balanceo encienda también «Lavado de vehículos»: ahí se llaman «Servicios de taller».</p>
+      </div>
+      <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
+        <h3 style={{ marginTop: 0 }}>Caja v2: solo cobrar lo que se envía</h3>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="checkbox" checked={d.extra.includes("COBROS")} onChange={(e) => void cambiar("COBROS", e.target.checked)} />
+          <span>Este negocio tiene una caja que solo cobra las ventas que envían los vendedores, la recepción, el taller o el delivery</span>
+        </label>
+        <p className="suave" style={{ margin: "6px 0 0" }}>Es una aplicación aparte (la dirección /terminal/cobros.html). La caja de siempre sigue funcionando igual. Sirve para todas las ediciones.</p>
       </div>
     </>
   );

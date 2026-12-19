@@ -43,7 +43,7 @@ export async function rutasPorCobrar(app: FastifyInstance) {
     const { cajaId } = z.object({ cajaId: uuid }).parse(req.params);
     const r = await pool.query(
       `SELECT v.id, v.numero::text, v.total::text, v.notas, v.creada_en AS "creadaEn", cl.nombre AS cliente, u.nombre AS vendedor, jsonb_array_length(v.items) AS lineas,
-              v.inicial::text AS inicial, (v.plan_id IS NOT NULL) AS "aPlazos", (v.apartado_id IS NOT NULL) AS "deApartado"
+              v.inicial::text AS inicial, (v.plan_id IS NOT NULL) AS "aPlazos", (v.apartado_id IS NOT NULL) AS "deApartado", COALESCE(v.origen, 'Vendedor') AS origen, v.referencia
          FROM ventas_por_cobrar v LEFT JOIN clientes cl ON cl.id = v.cliente_id LEFT JOIN usuarios u ON u.id = v.creada_por
         WHERE v.caja_id = $1 AND v.estado = 'PENDIENTE' ORDER BY v.creada_en`, [cajaId]);
     return r.rows;

@@ -8,7 +8,11 @@ import type { VentaRegistrada } from "./Ticket";
  * Ventas por cobrar: las que la oficina armó y envió a esta caja. El cajero elige comprobante y forma de pago y cobra;
  * el comprobante fiscal sale en este momento. Los precios y descuentos ya fueron autorizados al enviarla.
  */
-export interface PorCobrarResumen { id: string; numero: string; total: string; notas: string | null; creadaEn: string; cliente: string | null; vendedor: string | null; lineas: number; inicial?: string; aPlazos?: boolean; deApartado?: boolean }
+export interface PorCobrarResumen { id: string; numero: string; total: string; notas: string | null; creadaEn: string; cliente: string | null; vendedor: string | null; lineas: number; inicial?: string; aPlazos?: boolean; deApartado?: boolean; origen?: Origen; referencia?: string | null }
+/** El origen lo pone quien envía la venta (cada tipo de negocio con su nombre); sin origen es «Vendedor» */
+export type Origen = string;
+const origenDe = (p: { origen?: string | null }) => p.origen?.trim() || "Vendedor";
+const nombreOrigen = (o?: string | null) => o?.trim() || "Vendedor";
 interface Detalle {
   id: string; numero: string; notas: string | null; total: string; subtotal: string; descuento: string; itbis: string;
   cliente: { id: string; nombre: string; tipoDocumento: string; documento: string | null } | null;
@@ -25,11 +29,14 @@ const hora = (iso: string) => new Date(iso).toLocaleString("es-DO", { timeZone: 
 const cent = (v: string) => Math.round((Number(v) || 0) * 100);
 const dinero = (c: number) => (c / 100).toFixed(2);
 
-export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar }: {
+export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar, textoCerrar = "Cerrar", conOrigen = false }: {
   ajustes: Ajustes; permitirSin: boolean; onCobrada: (v: VentaRegistrada) => void; onCerrar: () => void;
+  /** Texto del botón que sale de esta pantalla (la Caja v2 lo usa para ir a «Turno y cierre») */ textoCerrar?: string;
+  /** Caja v2: muestra de dónde viene cada venta (vendedor, taller, AutoPaint, delivery) y deja filtrar por origen */ conOrigen?: boolean;
 }) {
   const ruta = `/cajas/${ajustes.cajaId}/por-cobrar`;
   const [lista, setLista] = useState<PorCobrarResumen[]>([]);
+  const [filtro, setFiltro] = useState<string>("TODAS");
   const [elegida, setElegida] = useState<string | null>(null);
   const [detalle, setDetalle] = useState<Detalle | null>(null);
   const [cobrando, setCobrando] = useState(false);
@@ -147,13 +154,22 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar }: {
   return (
     <Modal titulo="Por cobrar" onCerrar={onCerrar} ancho clase="por-cobrar">
       {msg && <p className="error">{msg}</p>}
-      {!lista.length ? <><p className="suave">No hay ventas esperando cobro en esta caja.</p><div className="fila-acciones"><button className="boton" onClick={onCerrar}>Cerrar</button></div></> : (
+      {!lista.length ? <><p className="suave">No hay ventas esperando cobro en esta caja.</p><div className="fila-acciones"><button className="boton" onClick={onCerrar}>{textoCerrar}</button></div></> : (
         <div className="pc-grid">
           <div className="pc-lista">
-            {lista.map((p) => (
+            {conOrigen && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+                {["TODAS", ...Array.from(new Set(lista.map(origenDe)))].map((k) => {
+                  // Cada negocio ve solo los orígenes que tiene en la cola: un supermercado no ve «AutoPaint» ni «Taller»
+                  const n = k === "TODAS" ? lista.length : lista.filter((p) => origenDe(p) === k).length;
+                  return <button key={k} className={"boton" + (filtro === k ? " primario" : "")} style={{ padding: "4px 10px" }} onClick={() => setFiltro(k)}>{k === "TODAS" ? "Todas" : k} {n}</button>;
+                })}
+              </div>
+            )}
+            {lista.filter((p) => !conOrigen || filtro === "TODAS" || origenDe(p) === filtro).map((p) => (
               <button key={p.id} className={"pc-fila" + (p.id === elegida ? " activa" : "")} onClick={() => setElegida(p.id)}>
                 <span><b>#{p.numero}</b> · {p.cliente ?? "Consumidor final"}{p.aPlazos && <span className="suave"> · a plazos</span>}{p.deApartado && <span className="suave"> · apartado</span>}</span>
-                <span className="suave">{p.vendedor ?? ""} · {hora(p.creadaEn)} · {p.lineas} {p.lineas === 1 ? "línea" : "líneas"}</span>
+                <span className="suave" style={conOrigen ? { whiteSpace: "normal", overflowWrap: "anywhere" } : undefined}>{conOrigen && <b>{nombreOrigen(p.origen)}{p.referencia ? ` · ${p.referencia}` : ""} · </b>}{p.vendedor ?? ""} · {hora(p.creadaEn)} · {p.lineas} {p.lineas === 1 ? "línea" : "líneas"}</span>
                 <b>{rd(p.total)}</b>
               </button>
             ))}
@@ -182,7 +198,7 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar }: {
                 <div className="fila-acciones">
                   <button className="boton" onClick={devolver}>Devolver sin cobrar</button>
                   <span className="flex" />
-                  <button className="boton" onClick={onCerrar}>Cerrar</button>
+                  <button className="boton" onClick={onCerrar}>{textoCerrar}</button>
                   <button className="boton primario" onClick={abrirCobro}>{detalle.plazos ? `Cobrar inicial ${rd(detalle.plazos.inicial)}` : `Cobrar ${rd(detalle.total)}`}</button>
                 </div>
               </>

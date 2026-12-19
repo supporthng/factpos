@@ -8,6 +8,7 @@ const TIPOS: Record<string, string> = {
   LLEVA_PAGA: "Lleva X, paga Y (2x1, 3x2)",
   POR_VOLUMEN: "Precio por volumen",
   PAQUETE: "Paquete: N unidades por un precio (3 por 2,500)",
+  SEGUNDO_A: "El segundo a X % (por modelo o categoría)",
 };
 const DIAS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 
@@ -46,6 +47,7 @@ export function Ofertas() {
       case "PRECIO_ESPECIAL": return `a ${rd(o.valor)}`;
       case "LLEVA_PAGA": return `lleva ${o.lleva}, paga ${o.paga}`;
       case "PAQUETE": return `${o.lleva} por ${rd(o.valor)}`;
+      case "SEGUNDO_A": return `el segundo a ${num(o.valor)}% de descuento`;
       case "POR_VOLUMEN": return `desde ${num(o.cantidadMinima)} a ${rd(o.valor)} c/u`;
     }
   };
@@ -173,6 +175,11 @@ function NuevaOferta({ onCerrar, onCreada, editar }: { onCerrar: () => void; onC
   const [suc, setSuc] = useState<string[]>(editar?.sucursalesIds ?? []);
   const [productoId, setProductoId] = useState<string>(al?.categoriaId ? "" : al?.productoId ?? "");
   const [categoriaId, setCategoriaId] = useState<string>(al?.categoriaId ?? "");
+  // Oferta por modelo de ropa: cubre todas las tallas y colores del modelo. Al editar una que ya cubre varios productos, se conserva a menos que se elija otro alcance.
+  const [modeloId, setModeloId] = useState<string>("");
+  const alcanceOriginal: any[] | null = editar?.alcance?.length > 1 ? editar.alcance : null;
+  const [alcanceTocado, setAlcanceTocado] = useState(false);
+  const { datos: modelos } = useDatos<any[]>("/central/boutique/modelos");
   const [msg, setMsg] = useState("");
   const set = (k: keyof typeof o) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setO({ ...o, [k]: e.target.value });
   const producto = productos.find((p) => p.id === productoId);
@@ -208,16 +215,24 @@ function NuevaOferta({ onCerrar, onCreada, editar }: { onCerrar: () => void; onC
     // Mensajes claros antes de llamar al servidor (el servidor solo diría «valor: Invalid»)
     const valor = numeroEscrito(o.valor);
     if (!o.nombre.trim()) return setMsg("Escriba el nombre de la oferta.");
+    if (o.tipo === "SEGUNDO_A" && (!/^\d+(\.\d{1,4})?$/.test(valor) || Number(valor) <= 0 || Number(valor) > 100)) return setMsg("Escriba el porcentaje de descuento del segundo (por ejemplo 50).");
     if (o.tipo === "PAQUETE" && !(Number(o.lleva) >= 2)) return setMsg("Escriba cuántas unidades trae el paquete (2 o más).");
     if (o.tipo === "LLEVA_PAGA") {
       if (!(Number(o.lleva) > 0) || !(Number(o.paga) > 0) || Number(o.paga) >= Number(o.lleva)) return setMsg("En «Lleva / Paga», lo que paga debe ser menos de lo que lleva (por ejemplo lleva 2, paga 1).");
     } else if (!/^\d+(\.\d{1,4})?$/.test(valor) || Number(valor) <= 0) {
       return setMsg(o.tipo === "PORCENTAJE" ? "Escriba el porcentaje de descuento (por ejemplo 15)." : "Escriba el precio de la oferta (por ejemplo 899.00).");
-    } else if (o.tipo === "PORCENTAJE" && Number(valor) > 100) {
+    } else if ((o.tipo === "PORCENTAJE" || o.tipo === "SEGUNDO_A") && Number(valor) > 100) {
       return setMsg("El porcentaje no puede pasar de 100.");
     }
-    if (!presentacionId && !productoId && !categoriaId) return setMsg("Elija el producto (o la categoría) de la oferta.");
+    if (!presentacionId && !productoId && !categoriaId && !modeloId && !(alcanceOriginal && !alcanceTocado)) return setMsg("Elija el producto, la categoría o el modelo de la oferta.");
     try {
+      let alcance: any[];
+      if (alcanceOriginal && !alcanceTocado) alcance = alcanceOriginal.map((a: any) => ({ ...(a.presentacionId ? { presentacionId: a.presentacionId } : a.categoriaId ? { categoriaId: a.categoriaId } : { productoId: a.productoId }) }));
+      else if (modeloId) {
+        const m = await api<any>(`/central/boutique/modelos/${modeloId}`);
+        alcance = (m.variantes ?? []).map((v: any) => ({ productoId: v.productoId }));
+        if (!alcance.length) return setMsg("Ese modelo todavía no tiene tallas ni colores.");
+      } else alcance = [presentacionId ? { presentacionId } : productoId ? { productoId } : { categoriaId }];
       await api(editar ? `/central/ofertas/${editar.id}` : "/central/ofertas", {
         metodo: editar ? "PUT" : "POST",
         cuerpo: {
@@ -232,7 +247,7 @@ function NuevaOferta({ onCerrar, onCreada, editar }: { onCerrar: () => void; onC
           horaDesde: o.horaDesde || undefined, horaHasta: o.horaHasta || undefined,
           sucursales: suc.length ? suc : null,
           nivelPrecio: o.nivel ? Number(o.nivel) : undefined,
-          alcance: [presentacionId ? { presentacionId } : productoId ? { productoId } : { categoriaId }],
+          alcance,
         },
       });
       onCreada();
@@ -256,8 +271,9 @@ function NuevaOferta({ onCerrar, onCreada, editar }: { onCerrar: () => void; onC
           ) : (
             <>
               {o.tipo === "PAQUETE" && <label className="campo"><span>Unidades del paquete</span><input inputMode="numeric" value={o.lleva} onChange={set("lleva")} /></label>}
-              <label className="campo"><span>{o.tipo === "PORCENTAJE" ? "Porcentaje" : o.tipo === "PAQUETE" ? "Precio del paquete (total)" : "Precio unitario"}</span><input inputMode="decimal" value={o.valor} onChange={set("valor")} />
+              <label className="campo"><span>{o.tipo === "PORCENTAJE" ? "Porcentaje" : o.tipo === "SEGUNDO_A" ? "Descuento del segundo (%)" : o.tipo === "PAQUETE" ? "Precio del paquete (total)" : "Precio unitario"}</span><input inputMode="decimal" value={o.valor} onChange={set("valor")} />
                 {o.tipo === "PAQUETE" ? (Number(o.lleva) >= 2 && Number(numeroEscrito(o.valor || "0")) > 0 && <small className="suave">{o.lleva} unidades por {rd(Number(numeroEscrito(o.valor)))} ({rd(Number(numeroEscrito(o.valor)) / Number(o.lleva))} c/u)</small>)
+                  : o.tipo === "SEGUNDO_A" ? <small className="suave">El cliente lleva 2 piezas: la más cara a precio normal y la más barata con este descuento. Con 3 piezas, la tercera va a precio normal.</small>
                   : o.tipo !== "PORCENTAJE" && precioOferta > 0 && <small className="suave">Se guardará como {rd(precioOferta)}</small>}</label>
               {o.tipo === "POR_VOLUMEN" && <label className="campo"><span>Desde cantidad</span><input inputMode="decimal" value={o.cantidadMinima} onChange={set("cantidadMinima")} /></label>}
             </>
@@ -265,7 +281,7 @@ function NuevaOferta({ onCerrar, onCreada, editar }: { onCerrar: () => void; onC
         </div>
         <div className="dos-col">
           <div className="dos-col">
-            <label className="campo"><span>Producto</span><SelectorProducto valor={productoId} onCambio={(v) => { setProductoId(v); setPresentacionId(""); setCategoriaId(""); }} /></label>
+            <label className="campo"><span>Producto</span><SelectorProducto valor={productoId} onCambio={(v) => { setProductoId(v); setPresentacionId(""); setCategoriaId(""); setModeloId(""); setAlcanceTocado(true); }} /></label>
             <label className="campo"><span>Presentación</span>
               <select value={presentacionId} onChange={(e) => setPresentacionId(e.target.value)} disabled={!producto}>
                 <option value="">Todas</option>
@@ -274,12 +290,26 @@ function NuevaOferta({ onCerrar, onCreada, editar }: { onCerrar: () => void; onC
             </label>
           </div>
           <label className="campo"><span>…o toda una categoría</span>
-            <select value={categoriaId} onChange={(e) => { setCategoriaId(e.target.value); setProductoId(""); }}>
+            <select value={categoriaId} onChange={(e) => { setCategoriaId(e.target.value); setProductoId(""); setModeloId(""); setAlcanceTocado(true); }}>
               <option value="">—</option>{categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
             </select>
             {categoriaId && <small className="texto-aviso">Esta oferta se aplicará a los {productos.filter((p) => p.categoriaId === categoriaId).length} productos de la categoría, no a uno solo. Para un solo producto, déjela en «—» y búsquelo en «Producto».</small>}
           </label>
         </div>
+        {o.tipo === "SEGUNDO_A" && (
+          <div className="campo">
+            {modelos && modelos.length > 0 && (
+              <label className="campo"><span>…o un modelo de ropa (todas sus tallas y colores)</span>
+                <select value={modeloId} onChange={(e) => { setModeloId(e.target.value); if (e.target.value) { setProductoId(""); setPresentacionId(""); setCategoriaId(""); } setAlcanceTocado(true); }}>
+                  <option value="">—</option>{modelos.map((m: any) => <option key={m.id} value={m.id}>{m.nombre}{m.temporada ? ` · ${m.temporada}` : ""} ({m.variantes} piezas distintas)</option>)}
+                </select>
+                {modeloId && <small className="suave">Las parejas se arman con cualquier talla y color del modelo. Incluye lo que el modelo tiene hoy; si luego agrega tallas o colores, edite la oferta.</small>}
+              </label>
+            )}
+            {alcanceOriginal && !alcanceTocado && <small className="suave">Esta oferta cubre {alcanceOriginal.length} productos. Elija otro producto, categoría o modelo solo si quiere cambiarlo.</small>}
+            <small className="suave">Con una categoría, las parejas se arman con cualquier producto de la categoría.</small>
+          </div>
+        )}
         {ref && (o.tipo === "PRECIO_ESPECIAL" || o.tipo === "POR_VOLUMEN" || o.tipo === "PAQUETE") && (
           <div className="referencia-costos">
             <div className="ref-titulo"><b>¿Hasta dónde puede bajar?</b><span className="suave pequeno">{ref.nombre} · {ref.presentacion}{ref.precioIncluyeItbis ? " · precios con ITBIS" : ""}</span></div>

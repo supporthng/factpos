@@ -16,7 +16,9 @@ export const EDICIONES = [
   { id: "PELUQUERIA", nombre: "FactPOS Peluquería", slug: "peluqueria", tipoNegocio: "TIENDA", modulos: ["SALON"], lema: "Citas por estilista, servicios con comisión y venta de productos para peluquerías, salones de belleza, uñas y spa" },
   { id: "BARBERIA", nombre: "FactPOS Barbería", slug: "barberia", tipoNegocio: "TIENDA", modulos: ["SALON"], lema: "Turnos sin cita, citas por barbero y comisión por servicio para barberías" },
   { id: "GOMERA", nombre: "FactPOS Gomera", slug: "gomera", tipoNegocio: "TIENDA", modulos: ["GOMERA", "LAVADO"], lema: "Neumáticos nuevos y usados por medida, DOT y ubicación, con servicios de reparación por tipo de vehículo, para gomeras y casas de neumáticos con sucursales" },
-  { id: "BOUTIQUE", nombre: "FactPOS Boutique", slug: "boutique", tipoNegocio: "TIENDA", modulos: ["BOUTIQUE"], lema: "Ropa, zapatos, carteras y accesorios por modelo, talla y color, con etiquetas de código de barras y existencias por sucursal" },
+  { id: "CELULARES", nombre: "FactPOS Celulares", slug: "celulares", tipoNegocio: "TIENDA", modulos: ["CELULARES"], lema: "Equipos con IMEI y garantía, venta a cuotas con cobranza y servicio técnico para tiendas de celulares y electrónica" },
+  { id: "FERRETERIA", nombre: "FactPOS Ferretería", slug: "ferreteria", tipoNegocio: "TIENDA", modulos: ["FERRETERIA"], lema: "Cotizaciones, venta a crédito a contratistas y entregas a la obra con chofer y hoja de ruta, para ferreterías y materiales de construcción" },
+  { id: "BOUTIQUE", nombre: "FactPOS Boutique", slug: "boutique", tipoNegocio: "TIENDA", modulos: ["BOUTIQUE"], lema: "Ropa, zapatos, carteras y accesorios por modelo, talla y color, con etiquetas de código de barras, apartados con abonos y existencias por sucursal" },
 ] as const satisfies readonly { id: string; nombre: string; slug: string; tipoNegocio: TipoNegocio; lema: string; /** módulos que la edición enciende además de los de su tipo */ modulos?: readonly ModuloEmpresa[] }[];
 
 export type EdicionId = (typeof EDICIONES)[number]["id"];
@@ -31,6 +33,6 @@ export const nombreEdicion = (id: string | null | undefined) => edicionPorId(id)
 /** Título de la ventana de la administración según el tipo de negocio: «FactPOS Farmacia», «FactPOS Mueblería»…; la tienda es FactPOS a secas. */
 const TITULO_POR_TIPO: Record<string, string> = {
   MUEBLERIA: "FactPOS Mueblería", FARMACIA: "FactPOS Farmacia", RESTAURANTE: "FactPOS Restaurante", BAR: "FactPOS Bar",
-  DISCOTECA: "FactPOS Discoteca", COMIDA_RAPIDA: "FactPOS Comida rápida",
+  DISCOTECA: "FactPOS Discoteca", COMIDA_RAPIDA: "FactPOS Comida rápida", AUTOPAINT: "FactPOS AutoPaint",
 };
 export const tituloPorTipo = (tipo: string | null | undefined) => TITULO_POR_TIPO[tipo ?? ""] ?? "FactPOS";

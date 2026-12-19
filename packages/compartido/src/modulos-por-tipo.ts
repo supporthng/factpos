@@ -21,13 +21,36 @@ export const SECCIONES_POR_TIPO: Readonly<Record<string, readonly TipoNegocio[]>
   servicio: ["TIENDA", "MUEBLERIA"],
   // Farmacias: vencimientos, tramería, recetas
   farmacia: ["FARMACIA"],
+  // AutoPaint: talleres de desabolladura y pintura (cada pantalla se suma aquí cuando se construye)
+  "ap-vehiculos": ["AUTOPAINT"],
+  "ap-recepcion": ["AUTOPAINT"],
+  "ap-cotizaciones": ["AUTOPAINT"],
+  "ap-ordenes": ["AUTOPAINT"],
+  "ap-materiales": ["AUTOPAINT"],
+  "ap-entrega": ["AUTOPAINT"],
+  "ap-inicio": ["AUTOPAINT"],
+  "ap-formulas": ["AUTOPAINT"],
+  "ap-rentabilidad": ["AUTOPAINT"],
 };
 
-/** ¿Esta pantalla corresponde a ese tipo de negocio? Con el tipo todavía desconocido (cargando o sin conexión) no se esconde nada. */
-export const seccionDisponible = (id: string, tipo: string | null | undefined): boolean => {
+/**
+ * Pantallas que un módulo enciende aunque el tipo de negocio no las traiga: la tienda de celulares (módulo CELULARES) vende a cuotas,
+ * con planes de financiamiento, cobranza y mora, que de otro modo son de la mueblería; la boutique (módulo BOUTIQUE) aparta la ropa con abonos. Un tipo que ya tenía la pantalla sigue igual.
+ */
+export const SECCIONES_POR_MODULO: Readonly<Record<string, readonly string[]>> = {
+  CELULARES: ["planes", "cobranza", "mora"],
+  // La tienda de ropa aparta la prenda y la va cobrando por abonos (la mercancía queda reservada hasta completar o cancelar)
+  BOUTIQUE: ["apartados"],
+  // La ferretería despacha a la obra o a la casa del cliente (programación, chofer y hoja de ruta)
+  FERRETERIA: ["entregas"],
+};
+
+/** ¿Esta pantalla corresponde a ese tipo de negocio (o a un módulo que la enciende)? Con el tipo todavía desconocido (cargando o sin conexión) no se esconde nada. */
+export const seccionDisponible = (id: string, tipo: string | null | undefined, modulos?: readonly string[] | null): boolean => {
   const solo = SECCIONES_POR_TIPO[id];
   if (!solo || !tipo) return true;
-  return (solo as readonly string[]).includes(tipo);
+  if ((solo as readonly string[]).includes(tipo)) return true;
+  return (modulos ?? []).some((m) => SECCIONES_POR_MODULO[m]?.includes(id));
 };
 
 /** Funciones de la ficha de producto propias de un tipo (vale de consumos: negocios de mesas; series y garantía: tiendas y mueblerías; tragos: licorerías y bares) */

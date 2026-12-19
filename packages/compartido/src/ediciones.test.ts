@@ -25,6 +25,11 @@ describe("ediciones", () => {
     }
     expect(nombreEdicion("BARBERIA")).toBe("FactPOS Barbería");
   });
+  it("celulares es una edición de tienda que enciende su módulo", () => {
+    expect(edicionPorId("CELULARES")?.tipoNegocio).toBe("TIENDA");
+    expect(edicionPorId("CELULARES")?.modulos).toEqual(["CELULARES"]);
+    expect(nombreEdicion("CELULARES")).toBe("FactPOS Celulares");
+  });
   it("boutique enciende solo su módulo", () => {
     expect(edicionPorId("BOUTIQUE")?.modulos).toEqual(["BOUTIQUE"]);
     expect(nombreEdicion("BOUTIQUE")).toBe("FactPOS Boutique");
@@ -52,5 +57,11 @@ describe("ediciones", () => {
     expect(tituloPorTipo("TIENDA")).toBe("FactPOS");
     expect(tituloPorTipo(null)).toBe("FactPOS");
     for (const t of TIPOS_NEGOCIO) expect(tituloPorTipo(t).startsWith("FactPOS")).toBe(true);
+  });
+
+  it("ferretería es una edición de tienda que enciende su módulo", () => {
+    expect(edicionPorId("FERRETERIA")?.tipoNegocio).toBe("TIENDA");
+    expect(edicionPorId("FERRETERIA")?.modulos).toEqual(["FERRETERIA"]);
+    expect(nombreEdicion("FERRETERIA")).toBe("FactPOS Ferretería");
   });
 });
