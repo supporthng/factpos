@@ -55,4 +55,14 @@ describe("pantallas por tipo de negocio", () => {
     expect(funcionProductoDisponible("tragos", "MUEBLERIA")).toBe(false);
     expect(funcionProductoDisponible("tragos", "")).toBe(true);
   });
+
+  it("el módulo BOUTIQUE enciende los apartados en una tienda, y nada más", () => {
+    expect(seccionDisponible("apartados", "TIENDA", ["BOUTIQUE"])).toBe(true);
+    expect(seccionDisponible("apartados", "TIENDA", [])).toBe(false);
+    expect(seccionDisponible("apartados", "TIENDA", ["CELULARES"])).toBe(false);
+    for (const id of ["planes", "cobranza", "mora", "entregas", "farmacia"]) expect(seccionDisponible(id, "TIENDA", ["BOUTIQUE"])).toBe(false);
+    // la mueblería sigue igual y las pantallas de todos no cambian
+    expect(seccionDisponible("apartados", "MUEBLERIA")).toBe(true);
+    expect(seccionDisponible("ventas", "TIENDA", ["BOUTIQUE"])).toBe(true);
+  });
 });

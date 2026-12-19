@@ -206,21 +206,68 @@ function Etiquetas({ modelo }: { modelo: Detalle }) {
   );
 }
 
+/** Fin del mes en hora local, como AAAA-MM-DD */
+const finDeMes = () => { const h = new Date(); const f = new Date(h.getFullYear(), h.getMonth() + 1, 0); return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`; };
+
 function SinMovimiento({ abrir }: { abrir: (id: string) => void }) {
   const [dias, setDias] = useState(90);
   const d = useDatos<SinMov[]>(`/central/boutique/sin-movimiento?dias=${dias}`, [dias]);
+  // Rebaja de liquidación: un modelo (modeloId) o todos los de la lista (null)
+  const [rebaja, setRebaja] = useState<{ modeloId: string | null; nombre: string } | null>(null);
+  const [pct, setPct] = useState("30");
+  const [hasta, setHasta] = useState(finDeMes());
+  const [msg, setMsg] = useState("");
+  const [ok, setOk] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const lista = d.datos ?? [];
+  const aplicar = async () => {
+    setMsg("");
+    const n = Number(pct.replace(",", "."));
+    if (!(n >= 1 && n <= 90)) return setMsg("Escriba el porcentaje de rebaja (de 1 a 90).");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(hasta) || hasta < new Date().toISOString().slice(0, 10)) return setMsg("Elija hasta qué día dura la rebaja.");
+    setOcupado(true);
+    try {
+      const r = await api<{ nombre: string; modelos: number; piezas: number }>("/central/ofertas/rebaja-modelos", {
+        metodo: "POST",
+        cuerpo: { porcentaje: n, iniciaEn: new Date().toISOString(), terminaEn: `${hasta}T23:59:59-04:00`, ...(rebaja!.modeloId ? { modeloIds: [rebaja!.modeloId] } : { dias }) },
+      });
+      setOk(`Listo: «${r.nombre}» al ${n} % en ${r.modelos} ${r.modelos === 1 ? "modelo" : "modelos"} (${r.piezas} tallas y colores) hasta el ${hasta.split("-").reverse().join("/")}. La ve en Ofertas.`);
+      setRebaja(null);
+    } catch (e) { setMsg((e as Error).message); }
+    setOcupado(false);
+  };
   return (
     <>
       <p className="suave" style={{ margin: "10px 0 6px" }}>Modelos con existencia que no se venden desde hace más de <input className="numero" value={dias} onChange={(e) => setDias(Math.min(720, Math.max(15, Number(e.target.value.replace(/\D/g, "")) || 90)))} style={{ width: 50 }} /> días: candidatos a liquidar.</p>
       <Aviso texto={d.error} />
+      {ok && <Aviso texto={ok} tipo="ok" />}
+      {lista.length > 0 && <div style={{ margin: "6px 0" }}><button className="boton primario chico" onClick={() => { setMsg(""); setRebaja({ modeloId: null, nombre: `los ${lista.length} modelos de la lista` }); }}>Rebajar todos los de la lista ({lista.length})</button></div>}
       <div className="tabla-contenedor">
         <table className="tabla"><thead><tr><th>Modelo</th><th>Temporada</th><th>Hay</th><th>Última venta</th><th></th></tr></thead>
-          <tbody>{(d.datos ?? []).map((x) => (
+          <tbody>{lista.map((x) => (
             <tr key={x.modeloId}><td><b>{x.modelo}</b></td><td>{x.temporada ?? ""}</td><td className="numero">{num(x.existencia)}</td><td>{x.ultimaVenta ?? "Nunca se ha vendido"}</td>
-              <td><button className="boton chico" onClick={() => abrir(x.modeloId)}>Abrir</button></td></tr>))}</tbody>
+              <td><button className="boton chico" onClick={() => abrir(x.modeloId)}>Abrir</button>{" "}
+                <button className="boton chico" onClick={() => { setMsg(""); setRebaja({ modeloId: x.modeloId, nombre: x.modelo }); }}>Rebajar</button></td></tr>))}</tbody>
         </table>
-        {(d.datos ?? []).length === 0 && !d.cargando && <p className="suave" style={{ padding: 10 }}>Nada está parado por tanto tiempo.</p>}
+        {lista.length === 0 && !d.cargando && <p className="suave" style={{ padding: 10 }}>Nada está parado por tanto tiempo.</p>}
       </div>
+      {rebaja && (
+        <div className="fondo-modal" onMouseDown={() => setRebaja(null)}>
+          <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
+            <h3>Rebajar {rebaja.nombre}</h3>
+            <p className="suave">Se crea una oferta de porcentaje que cubre todas las tallas y colores. La caja la aplica sola y se puede editar o quitar en Ofertas.</p>
+            <div className="dos-col">
+              <label className="campo"><span>Rebaja (%)</span><input inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} /></label>
+              <label className="campo"><span>Hasta el día</span><input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
+            </div>
+            {msg && <Aviso texto={msg} />}
+            <div className="acciones">
+              <button className="boton" onClick={() => setRebaja(null)}>Cancelar</button>
+              <button className="boton primario" disabled={ocupado} onClick={aplicar}>{ocupado ? "Creando…" : "Crear la rebaja"}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
