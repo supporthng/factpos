@@ -353,6 +353,8 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       cajaId: uuid, clienteId: uuid.optional(), items: ItemsSchema, notas: z.string().trim().max(300).optional(),
       /** Mueblería: la venta nace de un apartado. Lo ya abonado entra como pago previo; los productos son los del apartado. */
       apartadoId: uuid.optional(),
+      /** Caja v2: de dónde viene la venta y su referencia (orden y placa, por ejemplo) */
+      origen: z.string().trim().min(1).max(30).optional(), referencia: z.string().trim().max(80).optional(),
       motivoDescuento: z.string().trim().max(200).optional(), motivoPrecio: z.string().trim().max(200).optional(),
       financiamiento: FinanciamientoSchema.optional(),
       /** Farmacias: la receta se pide en el mostrador y viaja con la venta; la caja solo cobra */
@@ -404,10 +406,10 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       await c.query("SELECT pg_advisory_xact_lock(hashtext('por_cobrar:' || $1))", [ctx.sucursalId]);
       const r = await c.query<{ numero: string }>(
         `INSERT INTO ventas_por_cobrar (id, sucursal_id, numero, caja_id, cliente_id, items, total, notas, motivo_descuento, motivo_precio, creada_por,
-                                        plan_id, inicial, primera_cuota, garante_nombre, garante_documento, garante_telefono, excepciones, excepcion_motivo, excepcion_por, receta, apartado_id, pago_previo)
-         VALUES ($1,$2,(SELECT COALESCE(MAX(numero),0)+1 FROM ventas_por_cobrar WHERE sucursal_id = $2),$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21,$22) RETURNING numero::text`,
+                                        plan_id, inicial, primera_cuota, garante_nombre, garante_documento, garante_telefono, excepciones, excepcion_motivo, excepcion_por, receta, apartado_id, pago_previo, origen, referencia)
+         VALUES ($1,$2,(SELECT COALESCE(MAX(numero),0)+1 FROM ventas_por_cobrar WHERE sucursal_id = $2),$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21,$22,$23,$24) RETURNING numero::text`,
         [id, ctx.sucursalId, b.cajaId, b.clienteId ?? null, JSON.stringify(b.items), (q as { total: string }).total, b.notas ?? null, b.motivoDescuento ?? null, b.motivoPrecio ?? null, usuarioDe(req),
-         fin?.planId ?? null, fin?.inicial ?? "0", fin?.primera ?? null, fin?.garante?.nombre ?? null, fin?.garante?.documento ?? null, fin?.garante?.telefono ?? null, fin?.excepciones ?? [], fin?.motivo ?? null, fin?.por ?? null, b.receta ? JSON.stringify(b.receta) : null, b.apartadoId ?? null, pagoPrevio]);
+         fin?.planId ?? null, fin?.inicial ?? "0", fin?.primera ?? null, fin?.garante?.nombre ?? null, fin?.garante?.documento ?? null, fin?.garante?.telefono ?? null, fin?.excepciones ?? [], fin?.motivo ?? null, fin?.por ?? null, b.receta ? JSON.stringify(b.receta) : null, b.apartadoId ?? null, pagoPrevio, b.origen ?? null, b.referencia || null]);
       if (b.apartadoId) await c.query("UPDATE apartados SET venta_por_cobrar_id = $2 WHERE id = $1 AND venta_por_cobrar_id IS NULL", [b.apartadoId, id]);
       return r.rows[0].numero;
     });

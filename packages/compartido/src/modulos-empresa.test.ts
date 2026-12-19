@@ -23,6 +23,13 @@ describe("módulos de la empresa", () => {
     expect(modulosDeEmpresa("BAR", ["MESAS", "MESAS", "OTRO"])).toEqual(["MESAS"]);
     expect(modulosDeEmpresa("TIENDA", ["OTRO"])).toEqual([]);
   });
+  it("COBROS (Caja v2) es un módulo que se enciende por empresa y ningún tipo lo trae", () => {
+    expect(tieneModulo("COBROS", "TIENDA", [])).toBe(false);
+    expect(tieneModulo("COBROS", "AUTOPAINT", [])).toBe(false);
+    expect(tieneModulo("COBROS", "TIENDA", ["COBROS"])).toBe(true);
+    expect(modulosDeEmpresa("RESTAURANTE", ["COBROS"]).sort()).toEqual(["COBROS", "MESAS"]);
+  });
+
   it("la gomera enciende GOMERA y sus servicios de taller", () => {
     expect(modulosDeEmpresa("TIENDA", ["GOMERA", "LAVADO"]).sort()).toEqual(["GOMERA", "LAVADO"]);
     expect(tieneModulo("GOMERA", "TIENDA", [])).toBe(false);

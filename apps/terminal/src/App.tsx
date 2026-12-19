@@ -8,6 +8,7 @@ import { guardarCache, iniciarVigilancia, leerCache, recordarPin, usuarioPorPinS
 import { Venta, Modal, ConsultaPrecios } from "./Venta";
 import { PinSupervisor } from "./Operaciones";
 import { TurnoCaja } from "./Turno";
+import { CajaCobros } from "./CajaCobros";
 import { PantallaMesero } from "./Mesero";
 import { temaTerminal, marcaEfectiva } from "@factpos/compartido";
 import { SimboloFactPOS } from "./Logo";
@@ -57,6 +58,9 @@ function cambiarServidor() {
   fijarSesionCaja(null);
   location.reload();
 }
+/** La Caja v2 se abre en /terminal/cobros.html (aplicación aparte); la caja de siempre no cambia. */
+const MODO_COBROS = /\/cobros(\.html)?$/.test(location.pathname);
+
 function AppInterna() {
   const [ajustes, setAjustes] = useState<Ajustes | null>(leerAjustes());
   const [config, setConfig] = useState<ConfigCaja | null>(null);
@@ -236,6 +240,11 @@ function AppInterna() {
   // El turno es de quien lo abrió: otro cajero no vende dentro de un turno ajeno (el cuadre sería de dos personas)
   if (turno.usuarioId !== usuario.id) {
     return <><TurnoAjeno ajustes={ajustes} config={config} usuario={usuario} turno={turno} onSalir={salir} onCerrado={() => { guardarCache(ajustes, "turno", null); setTurno(null); }} />{ventanaSalir}</>;
+  }
+  // Caja v2 (cobros.html): solo cobra lo enviado a la caja. Solo si la empresa encendió el módulo COBROS.
+  if (MODO_COBROS) {
+    if (!config.modulosExtra?.includes("COBROS")) return <Pantalla><h2>Caja v2 no está activada</h2><p className="suave">Pida al administrador que encienda «Caja v2: solo cobrar lo que se envía» en Datos de la empresa. La caja de siempre sigue en la dirección normal.</p><button className="boton ancho" onClick={salir}>Salir</button></Pantalla>;
+    return <><AvisoLicencia servidor={ajustes.servidor} /><CajaCobros ajustes={ajustes} config={config} usuario={usuario} turno={turno} onSalir={salir} />{ventanaSalir}{ventanaMin}{pantallaBloqueo}{bienvenida && <BienvenidaTurno {...bienvenida} onCerrar={() => setBienvenida(null)} />}</>;
   }
   return <><AvisoLicencia servidor={ajustes.servidor} /><Venta ajustes={ajustes} config={config} usuario={usuario} turno={turno} onSalir={salir} />{ventanaSalir}{ventanaMin}{pantallaBloqueo}{bienvenida && <BienvenidaTurno {...bienvenida} onCerrar={() => setBienvenida(null)} />}</>;
 }

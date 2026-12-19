@@ -1,9 +1,9 @@
 /**
  * Módulos de una empresa. El tipo de negocio trae los suyos por defecto (los de mesas traen MESAS) y la empresa puede
  * encender otros: un autolavado con cafetería enciende MESAS (cuentas abiertas, comandas, barra y cocina); un bar que
- * también lava vehículos enciende LAVADO; una peluquería, barbería, salón de uñas o spa enciende SALON (servicios con estilista, citas y turnos); una gomera enciende GOMERA (neumáticos con medida, DOT y ubicación) junto con LAVADO, que ahí son los servicios de taller. Sin extras, todo funciona como siempre.
+ * también lava vehículos enciende LAVADO; una peluquería, barbería, salón de uñas o spa enciende SALON (servicios con estilista, citas y turnos); una gomera enciende GOMERA (neumáticos con medida, DOT y ubicación) junto con LAVADO, que ahí son los servicios de taller. COBROS enciende la Caja v2 (aplicación aparte que solo cobra las ventas enviadas a la caja: vendedores, recepción, taller, delivery). Sin extras, todo funciona como siempre.
  */
-export const MODULOS_EMPRESA = ["MESAS", "LAVADO", "SALON", "GOMERA", "BOUTIQUE"] as const;
+export const MODULOS_EMPRESA = ["MESAS", "LAVADO", "SALON", "GOMERA", "BOUTIQUE", "COBROS"] as const;
 export type ModuloEmpresa = (typeof MODULOS_EMPRESA)[number];
 
 const DEL_TIPO: Readonly<Record<string, readonly ModuloEmpresa[]>> = {
