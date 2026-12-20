@@ -8,6 +8,7 @@ import { contextoCaja } from "../contexto.js";
 import { autorizarConPin, autorizacionDirecta, verificarAutorizacion } from "../autorizacion.js";
 import { frenar, fallo } from "./sesion.js";
 import { emitirEcfVenta } from "../fiscal/emitir.js";
+import { emitirVale, empresaUsaVales, type Vale } from "../vales-credito.js";
 
 const uuid = z.string().uuid();
 
@@ -250,7 +251,7 @@ const r2 = (n: Decimal) => n.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
  * (en las mismas formas de pago, en proporción) en el turno abierto y revierte esa parte del crédito del cliente.
  * Quien llama debe haber verificado ya la autorización del supervisor.
  */
-export async function devolverParcial(c: PoolClient, a: { cajaId: string; ventaId: string; usuarioId: string; supervisorId: string; motivo: string; lineas: { linea: number; cantidad: string }[] }) {
+export async function devolverParcial(c: PoolClient, a: { cajaId: string; ventaId: string; usuarioId: string; supervisorId: string; motivo: string; lineas: { linea: number; cantidad: string }[]; /** Boutique: no se devuelve dinero; queda un vale de crédito por el total */ vale?: boolean }) {
   const { cajaId, ventaId } = a;
   await c.query("SELECT 1 FROM cajas WHERE id = $1 FOR UPDATE", [cajaId]);
   const ctx = await contextoCaja(cajaId, c);
@@ -329,8 +330,17 @@ export async function devolverParcial(c: PoolClient, a: { cajaId: string; ventaI
 
   // Dinero: en las mismas formas de pago, en proporción (el último absorbe el redondeo)
   const pagos = (await c.query<{ forma_pago: string; monto: string; referencia: string | null }>("SELECT forma_pago, monto::text, referencia FROM venta_pagos WHERE venta_id = $1 ORDER BY monto DESC, id", [ventaId])).rows;
+  let vale: Vale | null = null;
+  if (a.vale) {
+    const empresaId = (await c.query<{ e: string }>("SELECT empresa_id AS e FROM sucursales WHERE id = $1", [ctx.sucursalId])).rows[0].e;
+    if (!(await empresaUsaVales(c, empresaId))) throw new ErrorNegocio("Los vales de crédito son del módulo de boutique: no está activado en esta empresa", 409);
+    if (o.condicion === "CREDITO") throw new ErrorNegocio("Una factura a crédito no se devuelve con vale: se ajusta la cuenta del cliente", 409);
+    vale = await emitirVale(c, { empresaId, sucursalId: ctx.sucursalId, monto: totalNc, ventaOrigenId: ventaId, notaCreditoId: ncId, clienteId: o.cliente_id });
+    // El dinero no sale de la caja: la nota de crédito queda pagada con el vale (forma OTRO, referencia = código)
+    await c.query("INSERT INTO venta_pagos (id, venta_id, forma_pago, monto, referencia) VALUES (gen_random_uuid(), $1, 'OTRO', $2, $3)", [ncId, totalNc.toFixed(2), vale.codigo]);
+  }
   let resto = totalNc;
-  for (const [n, p] of pagos.entries()) {
+  for (const [n, p] of a.vale ? [] : pagos.entries()) {
     const m = n === pagos.length - 1 ? resto : r2(new Decimal(p.monto).mul(prop));
     resto = resto.minus(m);
     if (m.gt(0)) await c.query("INSERT INTO venta_pagos (id, venta_id, forma_pago, monto, referencia) VALUES (gen_random_uuid(), $1, $2, $3, $4)", [ncId, p.forma_pago, m.toFixed(2), p.referencia]);
@@ -363,5 +373,5 @@ export async function devolverParcial(c: PoolClient, a: { cajaId: string; ventaI
     [ncId, ventaId]);
 
   const ticket = await datosTicket(c, ncId);
-  return { notaCredito: { ...ticket, numero: nc.rows[0].numero } };
+  return { notaCredito: { ...ticket, numero: nc.rows[0].numero }, vale };
 }

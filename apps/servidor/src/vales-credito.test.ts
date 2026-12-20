@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { esCodigoVale } from "./vales-credito.js";
+
+const leer = (r: string) => readFileSync(new URL(r, import.meta.url), "utf8");
+
+describe("vales de crédito de la boutique", () => {
+  it("reconoce el código del vale y no confunde otras referencias de pago", () => {
+    expect(esCodigoVale("VAL-Z3QZEQJD")).toBe(true);
+    expect(esCodigoVale("val-z3qzeqjd")).toBe(true);
+    expect(esCodigoVale("VAL-Z3QZEQJ")).toBe(false);   // corto
+    expect(esCodigoVale("VAL-Z3QZEQJ0")).toBe(false);  // 0, O, 1, I no existen en el código
+    expect(esCodigoVale("TRANSF-12345")).toBe(false);
+    expect(esCodigoVale(null)).toBe(false);
+  });
+
+  it("la devolución con vale no devuelve dinero: la nota de crédito queda pagada con el vale", () => {
+    const f = leer("./rutas/facturas.ts");
+    expect(f).toContain("for (const [n, p] of a.vale ? [] : pagos.entries())");
+    expect(f).toContain("'OTRO', $2, $3");
+    expect(f).toContain("empresaUsaVales"); // solo con el módulo de boutique
+  });
+
+  it("solo se aplica un pago OTRO con referencia de vale; los demás pagos quedan igual", () => {
+    const v = leer("./rutas/ventas.ts");
+    expect(v).toContain('p.formaPago === "OTRO" && esCodigoVale(p.referencia)');
+  });
+
+  it("el saldo se descuenta con la fila bloqueada, valida plazo y saldo, y cada uso queda registrado", () => {
+    const f = leer("./vales-credito.ts");
+    expect(f).toContain("FOR UPDATE");
+    expect(f).toContain("venció el");
+    expect(f).toContain("solo tiene RD$");
+    expect(f).toContain("INSERT INTO vale_usos");
+  });
+
+  it("el plazo es de 30 días si el negocio no fija otro", () => {
+    const m = leer("../../../db/migrations/0195_vales_credito.sql");
+    expect(m).toContain("plazo_dias  INTEGER NOT NULL DEFAULT 30");
+  });
+});

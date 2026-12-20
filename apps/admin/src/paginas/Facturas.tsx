@@ -170,6 +170,8 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
   const [modo, setModo] = useState<"ver" | "modificar" | "anular" | "devolver" | "pagar">("ver");
   const [cantDev, setCantDev] = useState<Record<number, string>>({});
   const [motivo, setMotivo] = useState("");
+  const [conVale, setConVale] = useState(false); // boutique: lo devuelto queda como vale de crédito, no sale dinero
+  const [hayVales, setHayVales] = useState(false);
   const [notas, setNotas] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [res, setRes] = useState<{ clienteId: string; nombre: string; documento: string | null }[]>([]);
@@ -223,7 +225,8 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
   }), "Factura modificada");
   const devolver = () => ejecutar(() => api(`/central/facturas/${id}/devolver`, { metodo: "POST", cuerpo: {
     motivo, lineas: Object.entries(cantDev).filter(([, c]) => Number(c) > 0).map(([linea, cantidad]) => ({ linea: Number(linea), cantidad: String(Number(cantidad)) })),
-  } }), "Devolución registrada: se emitió la nota de crédito por lo devuelto");
+    ...(conVale ? { vale: true } : {}),
+  } }), (r: any) => r?.vale ? `Devolución registrada. Vale de crédito ${r.vale.codigo} por ${rd(r.vale.monto)}, vence el ${r.vale.venceEn}. Anótelo o escanéelo en la caja al pagar la otra prenda.` : "Devolución registrada: se emitió la nota de crédito por lo devuelto");
   // Desde la nube o el celular la anulación es una solicitud: el servidor de la sucursal la ejecuta en su siguiente consulta (~15 s)
   const anular = () => ejecutar(() => api(`/central/facturas/${id}/anular`, { metodo: "POST", cuerpo: { motivo } }),
     (r) => r?.solicitada ? "Solicitud enviada a la sucursal: se anulará en menos de un minuto" : "Factura anulada");
@@ -359,7 +362,7 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
             <div className="fila-acciones">
               <span className="flex" />
               {puede("admin.facturas") && <button className="boton" onClick={() => { if (interna) empezarEdicion(); else { setMsg(""); setModo("modificar"); } }}>Modificar</button>}
-              {puede("venta.anular") && <button className="boton" onClick={() => { setMsg(""); setCantDev({}); setModo("devolver"); }}>Devolver parte</button>}
+              {puede("venta.anular") && <button className="boton" onClick={() => { setMsg(""); setCantDev({}); setConVale(false); api<{ activos: string[] }>("/central/empresa/modulos").then((m) => setHayVales(m.activos.includes("BOUTIQUE"))).catch(() => setHayVales(false)); setModo("devolver"); }}>Devolver parte</button>}
               {puede("venta.anular") && d.solicitudAnulacion?.estado !== "PENDIENTE" && <button className="boton peligro" onClick={() => { setMsg(""); setModo("anular"); }}>Anular</button>}
             </div>
           )}
@@ -419,6 +422,8 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
                 );
               })}
             </tbody></table>
+            {hayVales && <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "8px 0" }}><input type="checkbox" checked={conVale} onChange={(e) => setConVale(e.target.checked)} />
+              <span>No devolver dinero: dar un <b>vale de crédito</b> por lo devuelto (se usa en cualquier prenda de la tienda, hasta su fecha de vencimiento)</span></label>}
             <label className="campo"><span>Motivo de la devolución (obligatorio)</span><input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Mínimo 10 caracteres" /></label>
             <div className="fila-acciones"><span className="flex" /><button className="boton" onClick={() => setModo("ver")}>Cancelar</button>
               <button className="boton primario" disabled={ocupado || motivo.trim().length < 10 || !Object.values(cantDev).some((c) => Number(c) > 0)} onClick={devolver}>Registrar devolución</button></div>

@@ -1,0 +1,55 @@
+import type { PoolClient } from "pg";
+import { Decimal } from "decimal.js";
+import { randomBytes } from "node:crypto";
+import { uuidv7, tieneModulo } from "@factpos/compartido";
+import { ErrorNegocio } from "./db.js";
+
+/**
+ * Vales de crédito (tiendas con el módulo BOUTIQUE): una devolución no devuelve efectivo; queda un vale con código para
+ * escanear, que el cliente aplica al pagar otra prenda. Tiene plazo (vales_config.plazo_dias, 30 por defecto) y un saldo:
+ * si la prenda nueva cuesta menos, lo que sobra sigue en el mismo vale.
+ */
+const ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sin 0/O/1/I: se lee y se digita sin confusión
+export const PREFIJO_VALE = "VAL-";
+export const esCodigoVale = (s: string | null | undefined) => !!s && /^VAL-[A-HJ-NP-Z2-9]{8}$/.test(s.toUpperCase());
+const codigoNuevo = () => PREFIJO_VALE + Array.from(randomBytes(8), (b) => ALFABETO[b % ALFABETO.length]).join("");
+const hoyRD = () => new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+
+export async function empresaUsaVales(c: PoolClient, empresaId: string): Promise<boolean> {
+  const r = (await c.query<{ t: string; m: string[] }>("SELECT tipo_negocio AS t, modulos_extra AS m FROM empresas WHERE id = $1", [empresaId])).rows[0];
+  return !!r && tieneModulo("BOUTIQUE", r.t, r.m);
+}
+
+export async function plazoVale(c: PoolClient, empresaId: string): Promise<number> {
+  return (await c.query<{ d: number }>("SELECT plazo_dias AS d FROM vales_config WHERE empresa_id = $1", [empresaId])).rows[0]?.d ?? 30;
+}
+
+export type Vale = { id: string; codigo: string; monto: string; saldo: string; venceEn: string };
+
+export async function emitirVale(c: PoolClient, a: { empresaId: string; sucursalId: string; monto: Decimal; ventaOrigenId: string; notaCreditoId: string; clienteId: string | null }): Promise<Vale> {
+  const dias = await plazoVale(c, a.empresaId);
+  for (let intento = 0; intento < 5; intento++) {
+    const codigo = codigoNuevo();
+    const id = uuidv7();
+    const r = await c.query<{ vence: string }>(
+      `INSERT INTO vales_credito (id, empresa_id, sucursal_id, codigo, monto, saldo, venta_origen_id, nota_credito_id, cliente_id, vence_en)
+       VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8, ($9::date + $10::int))
+       ON CONFLICT (empresa_id, codigo) DO NOTHING RETURNING vence_en::text AS vence`,
+      [id, a.empresaId, a.sucursalId, codigo, a.monto.toFixed(2), a.ventaOrigenId, a.notaCreditoId, a.clienteId, hoyRD(), dias]);
+    if (r.rowCount) return { id, codigo, monto: a.monto.toFixed(2), saldo: a.monto.toFixed(2), venceEn: r.rows[0].vence };
+  }
+  throw new ErrorNegocio("No se pudo generar el código del vale; intente de nuevo", 500);
+}
+
+/** Aplica `monto` del vale a una venta: valida plazo y saldo y lo descuenta (con bloqueo, para que no se use dos veces). */
+export async function aplicarVale(c: PoolClient, a: { empresaId: string; codigo: string; monto: Decimal; ventaId: string; sucursalId: string }): Promise<Vale> {
+  const v = (await c.query<{ id: string; codigo: string; monto: string; saldo: string; vence: string }>(
+    "SELECT id, codigo, monto::text, saldo::text, vence_en::text AS vence FROM vales_credito WHERE empresa_id = $1 AND codigo = $2 FOR UPDATE", [a.empresaId, a.codigo.toUpperCase()])).rows[0];
+  if (!v) throw new ErrorNegocio(`El vale ${a.codigo} no existe`, 404);
+  if (v.vence < hoyRD()) throw new ErrorNegocio(`El vale ${v.codigo} venció el ${v.vence}`, 409);
+  if (a.monto.lte(0)) throw new ErrorNegocio("Monto de vale inválido");
+  if (a.monto.gt(v.saldo)) throw new ErrorNegocio(`El vale ${v.codigo} solo tiene RD$ ${v.saldo} de saldo`, 409);
+  await c.query("UPDATE vales_credito SET saldo = saldo - $2 WHERE id = $1", [v.id, a.monto.toFixed(2)]);
+  await c.query("INSERT INTO vale_usos (id, vale_id, venta_id, sucursal_id, monto) VALUES ($1,$2,$3,$4,$5)", [uuidv7(), v.id, a.ventaId, a.sucursalId, a.monto.toFixed(2)]);
+  return { id: v.id, codigo: v.codigo, monto: v.monto, saldo: new Decimal(v.saldo).minus(a.monto).toFixed(2), venceEn: v.vence };
+}

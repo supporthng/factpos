@@ -7,6 +7,7 @@ import {
   validarPagos, uuidv7, cotizarCarrito, ErrorCarrito, tieneMesas, esFarmacia, type LineaCotizada as LineaCotizadaBase,
 } from "@factpos/compartido";
 import { enTransaccion, ErrorNegocio, pool } from "../db.js";
+import { aplicarVale, esCodigoVale } from "../vales-credito.js";
 import { contextoCaja, SQL_PRESENTACION, type ContextoCaja, type PresentacionVenta } from "../contexto.js";
 import { ofertasPara, validarCupon, bloquearOfertasConTope } from "../promociones.js";
 import { emitirEcfVenta } from "../fiscal/emitir.js";
@@ -534,6 +535,14 @@ export async function registrarVenta(
     [pagos.map(() => uuidv7()), ventaId, pagos.map((p) => p.formaPago), pagos.map((p) => p.monto),
      pagos.map((p) => p.referencia ?? null), pagos.map((p) => p.recibido ?? null), pagos.map((p) => p.cambio ?? null)],
   );
+
+  // Vale de crédito (boutique): un pago «OTRO» con referencia VAL-XXXXXXXX descuenta el saldo del vale, con plazo y saldo validados
+  for (const p of pagos) {
+    if (p.formaPago === "OTRO" && esCodigoVale(p.referencia)) {
+      const empresaId = (await c.query<{ e: string }>("SELECT empresa_id AS e FROM sucursales WHERE id = $1", [ctx.sucursalId])).rows[0].e;
+      await aplicarVale(c, { empresaId, codigo: p.referencia!, monto: new Decimal(p.monto), ventaId, sucursalId: ctx.sucursalId });
+    }
+  }
 
   if (credito.gt(0)) {
     await c.query(
