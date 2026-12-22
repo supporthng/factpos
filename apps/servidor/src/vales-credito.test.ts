@@ -54,4 +54,13 @@ describe("vales de crédito de la boutique", () => {
     expect(c).toContain("Sin servidor no se aplican vales de crédito");
     expect(c).toContain("Decimal.min(new Decimal(vale.saldo), new Decimal(total))"); // nunca más que el saldo ni que el total
   });
+
+  it("la administración imprime el vale con código de barras, monto y vencimiento, y no promete lo que aún no hace", () => {
+    const f = leer("../../admin/src/paginas/Facturas.tsx");
+    expect(f).toContain("VALE DE CRÉDITO");
+    expect(f).toContain("svgCode128(v.codigo");
+    expect(f).toContain("Válido hasta el");
+    expect(f).toContain("Imprimir vale");
+    expect(f).not.toContain("en cualquier caja"); // el vale de otra sucursal llega en una fase posterior
+  });
 });
