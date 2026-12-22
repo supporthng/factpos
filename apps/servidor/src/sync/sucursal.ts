@@ -33,6 +33,8 @@ export const configSync = () => ({
   segundos: Math.max(5, Number(process.env.SYNC_SEGUNDOS ?? 15)),
 });
 export const syncActiva = () => !!configSync().url;
+/** Llamada directa a la central (ya autenticada con la clave de esta sucursal y con búsqueda de la nueva dirección si cambió). */
+export const pedirCentral = (ruta: string, init: RequestInit = {}) => pedir(ruta, init);
 
 /** Al volver a pedir, se repiten los cambios de los últimos 2 minutos: así no se pierde
  *  un cambio de la central que tomó su número de versión pero tardó en confirmarse. */

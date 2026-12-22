@@ -1,7 +1,8 @@
 import { SelectorPeriodo } from "../periodos";
 import { useEffect, useState } from "react";
 import { api, esLocal, hoy, num, puede, rd } from "../api";
-import { htmlCarta, imprimirHtml } from "../impresion";
+import { empresaParaImprimir, htmlCarta, imprimirHtml } from "../impresion";
+import { esCode128B, svgCode128 } from "@factpos/compartido";
 import { NuevaFactura, type BaseDuplicada } from "./NuevaFactura";
 import { Aviso, Encabezado, SelectorSucursal, Tabla, useDatos } from "../ui";
 
@@ -170,6 +171,10 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
   const [modo, setModo] = useState<"ver" | "modificar" | "anular" | "devolver" | "pagar">("ver");
   const [cantDev, setCantDev] = useState<Record<number, string>>({});
   const [motivo, setMotivo] = useState("");
+  const [conVale, setConVale] = useState(false); // boutique: lo devuelto queda como vale de crédito, no sale dinero
+  const [hayVales, setHayVales] = useState(false);
+  const [valeEmitido, setValeEmitido] = useState<{ codigo: string; monto: string; venceEn: string } | null>(null);
+  useEffect(() => setValeEmitido(null), [id]); // el vale mostrado es solo el de la devolución que se acaba de hacer
   const [notas, setNotas] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [res, setRes] = useState<{ clienteId: string; nombre: string; documento: string | null }[]>([]);
@@ -221,9 +226,22 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
   const guardar = () => ejecutar(() => api(`/central/facturas/${id}`, {
     metodo: "PUT", cuerpo: { motivo, ...(notas !== null ? { notas: notas.trim() || null } : {}), ...(cliente ? { clienteId: cliente.id } : {}) },
   }), "Factura modificada");
-  const devolver = () => ejecutar(() => api(`/central/facturas/${id}/devolver`, { metodo: "POST", cuerpo: {
+  /** Vale de crédito en papel (ticket de 80 mm): código de barras para escanear en la caja, monto y fecha de vencimiento */
+  const imprimirVale = async (v: { codigo: string; monto: string; venceEn: string }) => {
+    const e = await empresaParaImprimir(d?.sucursalId);
+    const [a, m, dd] = v.venceEn.split("-");
+    const barras = esCode128B(v.codigo) ? svgCode128(v.codigo, 2, 60).replace(/width="\d+" height="\d+"/, 'width="100%" height="60"') : "";
+    await imprimirHtml(`<!doctype html><html><head><meta charset="utf-8"><style>@page{size:80mm auto;margin:3mm}body{font:12px Arial,sans-serif;width:74mm;margin:0;text-align:center}
+      h1{font-size:15px;margin:4px 0}.g{font-size:22px;font-weight:700;margin:6px 0}.c{font:700 14px monospace;letter-spacing:1px}.s{font-size:10px;color:#444}</style></head><body>
+      <b>${(e.nombre ?? "").replace(/</g, "&lt;")}</b><h1>VALE DE CRÉDITO</h1><div class="g">${rd(v.monto)}</div>
+      <div>${barras}</div><div class="c">${v.codigo}</div>
+      <p>Válido hasta el <b>${dd}/${m}/${a}</b></p>
+      <p class="s">Se aplica al pagar otra prenda. No es canjeable por dinero.</p></body></html>`);
+  };
+  const devolver = () => ejecutar(async () => { const r: any = await api(`/central/facturas/${id}/devolver`, { metodo: "POST", cuerpo: {
     motivo, lineas: Object.entries(cantDev).filter(([, c]) => Number(c) > 0).map(([linea, cantidad]) => ({ linea: Number(linea), cantidad: String(Number(cantidad)) })),
-  } }), "Devolución registrada: se emitió la nota de crédito por lo devuelto");
+    ...(conVale ? { vale: true } : {}),
+  } }); setValeEmitido(r?.vale ?? null); return r; }, (r: any) => r?.vale ? `Devolución registrada. Vale de crédito ${r.vale.codigo} por ${rd(r.vale.monto)}, vence el ${r.vale.venceEn}. Anótelo o escanéelo en la caja al pagar la otra prenda.` : "Devolución registrada: se emitió la nota de crédito por lo devuelto");
   // Desde la nube o el celular la anulación es una solicitud: el servidor de la sucursal la ejecuta en su siguiente consulta (~15 s)
   const anular = () => ejecutar(() => api(`/central/facturas/${id}/anular`, { metodo: "POST", cuerpo: { motivo } }),
     (r) => r?.solicitada ? "Solicitud enviada a la sucursal: se anulará en menos de un minuto" : "Factura anulada");
@@ -285,6 +303,8 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
           {d && !d.anulada && puede("admin.cxc") && <button className="boton chico" onClick={() => void abrirPago()}>Pagar</button>}
         </div>
         <Aviso texto={error} />
+        {valeEmitido && <div className="fila-acciones" style={{ margin: "6px 0" }}><span>Vale <b>{valeEmitido.codigo}</b> · {rd(valeEmitido.monto)} · vence {valeEmitido.venceEn}</span><span className="flex" />
+          <button className="boton primario" onClick={() => void imprimirVale(valeEmitido)}>Imprimir vale</button></div>}
         {msg && <Aviso texto={msg} tipo={/modificada|anulada$|corregida|enviada|Devolución registrada|Pago registrado/.test(msg) ? "ok" : "error"} />}
         {d && envio && (() => {
           const digitos = String(d.clienteTelefono ?? "").replace(/\D/g, "");
@@ -359,7 +379,7 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
             <div className="fila-acciones">
               <span className="flex" />
               {puede("admin.facturas") && <button className="boton" onClick={() => { if (interna) empezarEdicion(); else { setMsg(""); setModo("modificar"); } }}>Modificar</button>}
-              {puede("venta.anular") && <button className="boton" onClick={() => { setMsg(""); setCantDev({}); setModo("devolver"); }}>Devolver parte</button>}
+              {puede("venta.anular") && <button className="boton" onClick={() => { setMsg(""); setCantDev({}); setConVale(false); setValeEmitido(null); api<{ activos: string[] }>("/central/empresa/modulos").then((m) => setHayVales(m.activos.includes("BOUTIQUE"))).catch(() => setHayVales(false)); setModo("devolver"); }}>Devolver parte</button>}
               {puede("venta.anular") && d.solicitudAnulacion?.estado !== "PENDIENTE" && <button className="boton peligro" onClick={() => { setMsg(""); setModo("anular"); }}>Anular</button>}
             </div>
           )}
@@ -419,6 +439,8 @@ function VerFactura({ id, accionInicial, onCerrar, onCambio, onDuplicar }: { id:
                 );
               })}
             </tbody></table>
+            {hayVales && <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "8px 0" }}><input type="checkbox" checked={conVale} onChange={(e) => setConVale(e.target.checked)} />
+              <span>No devolver dinero: dar un <b>vale de crédito</b> por lo devuelto (se usa al pagar otra prenda, hasta su fecha de vencimiento)</span></label>}
             <label className="campo"><span>Motivo de la devolución (obligatorio)</span><input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Mínimo 10 caracteres" /></label>
             <div className="fila-acciones"><span className="flex" /><button className="boton" onClick={() => setModo("ver")}>Cancelar</button>
               <button className="boton primario" disabled={ocupado || motivo.trim().length < 10 || !Object.values(cantDev).some((c) => Number(c) > 0)} onClick={devolver}>Registrar devolución</button></div>
