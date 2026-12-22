@@ -53,3 +53,12 @@ export async function aplicarVale(c: PoolClient, a: { empresaId: string; codigo:
   await c.query("INSERT INTO vale_usos (id, vale_id, venta_id, sucursal_id, monto) VALUES ($1,$2,$3,$4,$5)", [uuidv7(), v.id, a.ventaId, a.sucursalId, a.monto.toFixed(2)]);
   return { id: v.id, codigo: v.codigo, monto: v.monto, saldo: new Decimal(v.saldo).minus(a.monto).toFixed(2), venceEn: v.vence };
 }
+
+/** Estado de un vale para mostrarlo en la caja: saldo, vencimiento y si todavía se puede usar. */
+export async function consultarVale(c: PoolClient, empresaId: string, codigo: string): Promise<Vale & { vigente: boolean }> {
+  const v = (await c.query<{ id: string; codigo: string; monto: string; saldo: string; vence: string }>(
+    "SELECT id, codigo, monto::text, saldo::text, vence_en::text AS vence FROM vales_credito WHERE empresa_id = $1 AND codigo = $2", [empresaId, codigo.toUpperCase()])).rows[0];
+  if (!v) throw new ErrorNegocio(`El vale ${codigo.toUpperCase()} no existe`, 404);
+  const vigente = v.vence >= hoyRD() && new Decimal(v.saldo).gt(0);
+  return { id: v.id, codigo: v.codigo, monto: v.monto, saldo: v.saldo, venceEn: v.vence, vigente };
+}

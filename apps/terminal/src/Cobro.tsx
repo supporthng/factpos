@@ -29,7 +29,7 @@ export interface CobroLocal {
 
 export type MetodoPago = "EFECTIVO" | "TARJETA" | "TRANSFERENCIA" | "CREDITO" | "MIXTO";
 
-export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, propinaLegal, propinaPct = 10, items, aprobacionDescuento, motivoDescuento, local, onCerrar, onVendido, permitirSin = false, conVales = false, alFallar, metodo = "EFECTIVO", notas, tipo, onTipo, onCliente, onBuscarCliente, onMetodo, pedirClienteAlAbrir = true }: {
+export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, propinaLegal, propinaPct = 10, items, aprobacionDescuento, motivoDescuento, local, onCerrar, onVendido, permitirSin = false, conVales = false, usaVales = false, alFallar, metodo = "EFECTIVO", notas, tipo, onTipo, onCliente, onBuscarCliente, onMetodo, pedirClienteAlAbrir = true }: {
   ajustes: Ajustes; usuario: Usuario; cliente: Cliente | null; cupon: Cupon | null; total: string;
   /** Propina legal sugerida (10 % del consumo sin ITBIS) para cuentas de restaurante, bar o discoteca; el cliente puede no aceptarla */
   propinaLegal?: string;
@@ -47,6 +47,8 @@ export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, pro
   metodo?: MetodoPago;
   /** Observaciones de la venta */
   notas?: string;
+  /** Boutique: la caja acepta vales de crédito (devoluciones) como forma de pago */
+  usaVales?: boolean;
   /** La venta lleva entradas con vale de consumo: no se hace sin servidor (el vale se crea en el servidor) */
   conVales?: boolean;
   /** Tipo de comprobante (se elige en la pantalla de venta o aquí) */
@@ -61,6 +63,10 @@ export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, pro
   pedirClienteAlAbrir?: boolean;
 }) {
   const [conPropina, setConPropina] = useState(true);
+  // Vale de crédito: se escribe o escanea el código, se consulta y se aplica hasta su saldo
+  const [valeCodigo, setValeCodigo] = useState("");
+  const [vale, setVale] = useState<{ codigo: string; saldo: string; venceEn: string } | null>(null);
+  const [valeMsg, setValeMsg] = useState("");
   const propina = propinaLegal && conPropina && Number(propinaLegal) > 0 ? new Decimal(propinaLegal) : new Decimal(0);
   /** Lo que paga el cliente: el total de la factura más la propina (si la acepta) */
   const total = new Decimal(totalVenta).plus(propina).toFixed(2);
@@ -99,7 +105,8 @@ export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, pro
     if (f === "MIXTO") { setTarjeta(""); setTransferencia(""); setCredito(""); }
   };
   const tarjetasTotal = masTarjetas.reduce((a, t) => a.plus(n(t.monto)), n(tarjeta));
-  const otros = tarjetasTotal.plus(n(transferencia)).plus(n(credito));
+  const valeAplicado = vale ? Decimal.min(new Decimal(vale.saldo), new Decimal(total)) : new Decimal(0);
+  const otros = tarjetasTotal.plus(n(transferencia)).plus(n(credito)).plus(valeAplicado);
   const refValida = (r: string) => /^[A-Za-z0-9-]{4,}$/.test(r.trim());
   const agregarTarjeta = () => {
     // Con "Tarjeta" el primer monto era el total: se libera para repartirlo entre las tarjetas
@@ -107,6 +114,19 @@ export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, pro
     setMasTarjetas((t) => [...t, { monto: "", ref: "" }]);
   };
   const cambiarTarjeta = (i: number, c: Partial<{ monto: string; ref: string }>) => setMasTarjetas((t) => t.map((x, j) => (j === i ? { ...x, ...c } : x)));
+  const consultarVale = async () => {
+    const cod = valeCodigo.trim().toUpperCase();
+    if (!cod) return;
+    setValeMsg("");
+    try {
+      const r = await api<{ codigo: string; saldo: string; venceEn: string; vigente: boolean }>(ajustes.servidor, `/cajas/${ajustes.cajaId}/vales-credito/${encodeURIComponent(cod)}`);
+      if (!r.vigente) { setVale(null); setValeMsg(new Decimal(r.saldo).lte(0) ? `El vale ${r.codigo} ya no tiene saldo` : `El vale ${r.codigo} venció el ${r.venceEn}`); return; }
+      // El resto se paga en Mixto: se limpian las otras formas para que el vale cubra primero
+      setForma("MIXTO"); onMetodo?.("MIXTO"); setTarjeta(""); setTransferencia(""); setCredito(""); setMasTarjetas([]); setRecibido("");
+      setVale({ codigo: r.codigo, saldo: r.saldo, venceEn: r.venceEn });
+    } catch (e) { setVale(null); setValeMsg((e as Error).message); }
+  };
+  const quitarVale = () => { setVale(null); setValeCodigo(""); setValeMsg(""); };
   const efectivo = Decimal.max(new Decimal(total).minus(otros), 0);
   const cambio = recibido ? n(recibido).minus(efectivo) : new Decimal(0);
   // Límite 0 = sin límite de crédito
@@ -115,6 +135,7 @@ export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, pro
 
   const motivoNoContingencia = cupon ? "Sin servidor no se aplican cupones: quite el cupón" :
     local?.hayDescuentos ? "Sin servidor no se aplican descuentos: quítelos" :
+    vale ? "Sin servidor no se aplican vales de crédito: quite el vale" :
     n(credito).gt(0) ? "Sin servidor no se vende a crédito" :
     tipoFactura !== "E32" ? "Sin servidor solo se permite factura electrónica de consumo E32" :
     propina.gt(0) ? "Sin servidor no se cobra propina legal: quítela" :
@@ -148,6 +169,7 @@ export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, pro
       ...masTarjetas.filter((t) => n(t.monto).gt(0)).map((t) => ({ formaPago: "TARJETA", monto: n(t.monto).toFixed(2), referencia: t.ref })),
       ...(n(transferencia).gt(0) ? [{ formaPago: "TRANSFERENCIA", monto: n(transferencia).toFixed(2) }] : []),
       ...(n(credito).gt(0) ? [{ formaPago: "CREDITO", monto: n(credito).toFixed(2) }] : []),
+      ...(vale && valeAplicado.gt(0) ? [{ formaPago: "OTRO", monto: valeAplicado.toFixed(2), referencia: vale.codigo }] : []),
       ...(efectivo.gt(0) ? [{ formaPago: "EFECTIVO", monto: efectivo.toFixed(2), recibido: (recibido ? n(recibido) : efectivo).toFixed(2) }] : []),
     ];
     // Sin servidor: la venta se guarda en la caja con un e-NCF de reserva
@@ -222,6 +244,20 @@ export function Cobro({ ajustes, usuario, cliente, cupon, total: totalVenta, pro
           </label>
         )}
         <div className="cobro-total"><span>Total a pagar</span><b>{rd(total)}</b></div>
+        {usaVales && !sinServidor && (
+          <div className="cobro2-bloque">
+            {vale
+              ? <p style={{ margin: 0 }}>Vale <b>{vale.codigo}</b>: se aplican <b>{rd(valeAplicado.toFixed(2))}</b> <span className="suave">(saldo {rd(vale.saldo)} · vence {vale.venceEn})</span>
+                  {" "}<button className="boton fantasma chico" onClick={quitarVale}>Quitar vale</button></p>
+              : <label className="campo fila-campo">
+                  <span>Vale de crédito <span className="suave">(escanéelo o escriba el código)</span></span>
+                  <input value={valeCodigo} placeholder="VAL-XXXXXXXX" autoCapitalize="characters" onChange={(e) => setValeCodigo(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); void consultarVale(); } }} />
+                  <button className="boton fantasma chico" onClick={() => void consultarVale()} disabled={!valeCodigo.trim()}>Aplicar vale</button>
+                </label>}
+            {valeMsg && <p className="error" style={{ margin: "4px 0 0" }}>{valeMsg}</p>}
+          </div>
+        )}
         <div className="cobro2-grid">
           <div className={"cobro2-col" + (forma === "MIXTO" ? " mixto" : "")}>
             <div className="formas" role="radiogroup" aria-label="Forma de pago">

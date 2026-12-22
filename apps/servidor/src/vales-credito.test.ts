@@ -38,4 +38,20 @@ describe("vales de crédito de la boutique", () => {
     const m = leer("../../../db/migrations/0195_vales_credito.sql");
     expect(m).toContain("plazo_dias  INTEGER NOT NULL DEFAULT 30");
   });
+
+  it("la caja consulta el vale en una ruta propia (no la de los vales de consumo) y solo con el módulo", () => {
+    const r = leer("./rutas/caja-vales.ts");
+    expect(r).toContain('"/cajas/:cajaId/vales-credito/:codigo"');
+    expect(r).toContain("empresaUsaVales");
+    expect(leer("./aplicacion.ts")).toContain("app.register(rutasCajaVales)");
+  });
+
+  it("la pantalla de cobro solo ofrece el vale con el módulo, lo manda como pago OTRO y no lo usa sin servidor", () => {
+    const c = leer("../../terminal/src/Cobro.tsx");
+    const v = leer("../../terminal/src/Venta.tsx");
+    expect(v).toContain('usaVales={tieneModulo("BOUTIQUE", config.tipoNegocio, config.modulosExtra)}');
+    expect(c).toContain('{ formaPago: "OTRO", monto: valeAplicado.toFixed(2), referencia: vale.codigo }');
+    expect(c).toContain("Sin servidor no se aplican vales de crédito");
+    expect(c).toContain("Decimal.min(new Decimal(vale.saldo), new Decimal(total))"); // nunca más que el saldo ni que el total
+  });
 });

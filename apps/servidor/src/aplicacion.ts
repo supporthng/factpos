@@ -33,6 +33,7 @@ import { ZodError } from "zod";
 import { pool, ErrorNegocio } from "./db.js";
 import { rutasProductos } from "./rutas/productos.js";
 import { rutasCajaColecciones } from "./rutas/caja-colecciones.js";
+import { rutasCajaVales } from "./rutas/caja-vales.js";
 import { rutasTurnos } from "./rutas/turnos.js";
 import { rutasVentas } from "./rutas/ventas.js";
 import { rutasReportes } from "./rutas/reportes.js";
@@ -310,6 +311,7 @@ export async function crearApp() {
   await app.register(rutasContingencia);
   await app.register(rutasProductos);
   await app.register(rutasCajaColecciones);
+  await app.register(rutasCajaVales);
   await app.register(rutasVentas);
   await app.register(rutasReportes);
   await app.register(rutasTraspasos);
