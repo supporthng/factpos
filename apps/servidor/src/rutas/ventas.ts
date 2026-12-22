@@ -7,7 +7,7 @@ import {
   validarPagos, uuidv7, cotizarCarrito, ErrorCarrito, tieneMesas, esFarmacia, type LineaCotizada as LineaCotizadaBase,
 } from "@factpos/compartido";
 import { enTransaccion, ErrorNegocio, pool } from "../db.js";
-import { aplicarVale, esCodigoVale } from "../vales-credito.js";
+import { aplicarValeRed, esCodigoVale, reversarUsoValeRed } from "../vales-credito.js";
 import { contextoCaja, SQL_PRESENTACION, type ContextoCaja, type PresentacionVenta } from "../contexto.js";
 import { ofertasPara, validarCupon, bloquearOfertasConTope } from "../promociones.js";
 import { emitirEcfVenta } from "../fiscal/emitir.js";
@@ -360,6 +360,8 @@ export async function registrarVenta(
     exigirSeries?: boolean;
     /** Un supervisor autorizó el crédito aunque pase el límite del cliente (venta a plazos con excepción) */
     omitirLimiteCredito?: boolean;
+    /** Vales de crédito que esta venta descontó en la central: si la venta falla después, la caja los reversa */
+    valesUsados?: { codigo: string; ventaId: string; empresaId: string; sucursalId: string }[];
   } = {},
 ) {
   await c.query("SELECT 1 FROM cajas WHERE id = $1 FOR UPDATE", [cajaId]); // numeración por caja
@@ -540,7 +542,8 @@ export async function registrarVenta(
   for (const p of pagos) {
     if (p.formaPago === "OTRO" && esCodigoVale(p.referencia)) {
       const empresaId = (await c.query<{ e: string }>("SELECT empresa_id AS e FROM sucursales WHERE id = $1", [ctx.sucursalId])).rows[0].e;
-      await aplicarVale(c, { empresaId, codigo: p.referencia!, monto: new Decimal(p.monto), ventaId, sucursalId: ctx.sucursalId });
+      await aplicarValeRed(c, { empresaId, codigo: p.referencia!, monto: new Decimal(p.monto), ventaId, sucursalId: ctx.sucursalId });
+      opciones.valesUsados?.push({ codigo: p.referencia!, ventaId, empresaId, sucursalId: ctx.sucursalId });
     }
   }
 
@@ -644,7 +647,14 @@ export async function rutasVentas(app: FastifyInstance) {
     const body = VentaSchema.parse(req.body);
     await exigirLicenciaParaVender(); // licencia vencida (pasada la gracia): solo consulta
     if (body.tipoDocumento === "SIN") await exigirSinComprobante(cajaId);
-    const r = await enTransaccion((c) => registrarVenta(c, cajaId, body));
+    const valesUsados: { codigo: string; ventaId: string; empresaId: string; sucursalId: string }[] = [];
+    let r;
+    try { r = await enTransaccion((c) => registrarVenta(c, cajaId, body, { valesUsados })); }
+    catch (e) {
+      // La central ya había descontado el vale pero la venta no entró: se le devuelve el saldo
+      for (const u of valesUsados) { const c = await pool.connect(); try { await reversarUsoValeRed(c, u); } catch { /* queda anotado en la central; se reversa a mano */ } finally { c.release(); } }
+      throw e;
+    }
     rep.code(201);
     return r;
   });

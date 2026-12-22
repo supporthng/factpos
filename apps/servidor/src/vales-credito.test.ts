@@ -63,4 +63,24 @@ describe("vales de crédito de la boutique", () => {
     expect(f).toContain("Imprimir vale");
     expect(f).not.toContain("en cualquier caja"); // el vale de otra sucursal llega en una fase posterior
   });
+
+  it("con central, el saldo lo lleva la central: la caja consulta y descuenta allá, y la venta fallida se reversa", () => {
+    const v = leer("./vales-credito.ts");
+    expect(v).toContain("/central/sync/vales/usar");
+    expect(v).toContain("/central/sync/vales/reversar");
+    expect(v).toContain("if (!syncActiva()) return aplicarVale(c, a)"); // sin central (una sola sucursal) usa la base local
+    expect(v).toContain("Sin conexión con la central");
+    const r = leer("./rutas/ventas.ts");
+    expect(r).toContain("reversarUsoValeRed");
+    expect(r).toContain("valesUsados?.push");
+  });
+
+  it("la central recibe los vales emitidos en las sucursales y sus rutas de sincronización no piden sesión de administración", () => {
+    expect(leer("./sync/outbox.ts")).toContain('"vales_credito"');
+    expect(leer("./rutas/central-sync.ts")).toContain('case "vales_credito"');
+    expect(leer("./aplicacion.ts")).toContain("central\\/sync\\/vales\\/");
+    const m = leer("../../../db/migrations/0195_vales_credito.sql");
+    expect(m).not.toContain("REFERENCES ventas"); // en la central la venta puede llegar después que el vale
+    expect(m).toContain("monto <> 0");              // el reverso se anota como uso negativo
+  });
 });
