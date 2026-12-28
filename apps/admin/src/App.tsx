@@ -56,6 +56,7 @@ const ServicioTecnico = lazy(() => import("./paginas/ServicioTecnico").then((m) 
 const Boutique = lazy(() => import("./paginas/Boutique").then((m) => ({ default: m.Boutique })));
 const Gomera = lazy(() => import("./paginas/Gomera").then((m) => ({ default: m.Gomera })));
 const Lavado = lazy(() => import("./paginas/Lavado").then((m) => ({ default: m.Lavado })));
+const Lavanderia = lazy(() => import("./paginas/Lavanderia").then((m) => ({ default: m.Lavanderia })));
 const Salon = lazy(() => import("./paginas/Salon").then((m) => ({ default: m.Salon })));
 const ClientesAtrasados = lazy(() => import("./paginas/ClientesAtrasados").then((m) => ({ default: m.ClientesAtrasados })));
 const Entregas = lazy(() => import("./paginas/Entregas").then((m) => ({ default: m.Entregas })));
@@ -139,6 +140,7 @@ const SECCIONES = [
   { id: "comisiones", titulo: "Comisiones", grupo: "Ventas", C: Comisiones, i: "clientes", p: ["admin.comisiones"] },
   { id: "boutique", titulo: "Modelos y tallas", grupo: "Inventario", C: Boutique, i: "inventario", p: ["admin.inventario"] },
   { id: "gomera", titulo: "Neumáticos", grupo: "Inventario", C: Gomera, i: "inventario", p: ["admin.inventario"] },
+  { id: "lavanderia", titulo: "Lavandería", grupo: "Ventas", C: Lavanderia, i: "ticket", p: ["admin.lavanderia"] },
   { id: "lavado", titulo: "Lavado de vehículos", grupo: "Ventas", C: Lavado, i: "ticket", p: ["admin.lavado"] },
   { id: "salon", titulo: "Citas y servicios", grupo: "Ventas", C: Salon, i: "ticket", p: ["admin.salon"] },
   { id: "ap-inicio", titulo: "Inicio AutoPaint", grupo: "Ventas", C: AutoPaintInicio, i: "resumen", p: ["admin.autopaint"] },
@@ -386,7 +388,7 @@ function AppInterna() {
     );
   }
 
-  const visibles = ((enPortal ? SECCIONES_PORTAL : SECCIONES) as readonly Item[]).filter((s) => s.p.some(puede) && (!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id)) && seccionDisponible(s.id, tipoNegocio, modulos) && (s.id !== "lavado" || !!modulos?.includes("LAVADO")) && (s.id !== "gomera" || !!modulos?.includes("GOMERA")) && (s.id !== "boutique" || !!modulos?.includes("BOUTIQUE")) && (s.id !== "salon" || !!modulos?.includes("SALON")) && (enPortal || !vm.movil || vm.admin || vm.secciones.has(s.id)))
+  const visibles = ((enPortal ? SECCIONES_PORTAL : SECCIONES) as readonly Item[]).filter((s) => s.p.some(puede) && (!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id)) && seccionDisponible(s.id, tipoNegocio, modulos) && (s.id !== "lavado" || !!modulos?.includes("LAVADO")) && (s.id !== "lavanderia" || !!modulos?.includes("LAVANDERIA")) && (s.id !== "gomera" || !!modulos?.includes("GOMERA")) && (s.id !== "boutique" || !!modulos?.includes("BOUTIQUE")) && (s.id !== "salon" || !!modulos?.includes("SALON")) && (enPortal || !vm.movil || vm.admin || vm.secciones.has(s.id)))
     .map((s): Item => (s.id === "lavado" && modulos?.includes("GOMERA") ? { ...s, titulo: "Servicios de taller" } : s));
   const grupos = [...new Set(visibles.map((s) => s.grupo))];
   const enGrupo = (g: string) => visibles.filter((s) => s.grupo === g);

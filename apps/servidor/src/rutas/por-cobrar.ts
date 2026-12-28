@@ -22,13 +22,15 @@ interface Fila { id: string; numero: string; items: { presentacionId: string; ca
   excepciones: string[]; excepcionMotivo: string | null; excepcionPor: string | null;
   /** Mueblería: la venta nace de un apartado y lo ya abonado entra como pago previo */
   apartadoId: string | null; pagoPrevio: string;
+  /** Lavandería: la venta nace de una orden con abonos; lo abonado entra como pago previo y al cobrar queda entregada */
+  lavanderiaId: string | null;
   /** Farmacias: la receta que se pidió en el mostrador al enviar la venta */
   receta: { paciente: string; medico: string; exequatur?: string; fechaReceta?: string } | null; }
 const COLS = `id, numero::text, items, cliente_id AS "clienteId", notas, motivo_descuento AS "motivoDescuento", creada_por AS "creadaPor", total::text,
   plan_id AS "planId", inicial::text, to_char(primera_cuota,'YYYY-MM-DD') AS "primeraCuota",
   jsonb_build_object('nombre', garante_nombre, 'documento', garante_documento, 'telefono', garante_telefono) AS garante,
   excepciones, excepcion_motivo AS "excepcionMotivo", excepcion_por AS "excepcionPor", receta,
-  apartado_id AS "apartadoId", pago_previo::text AS "pagoPrevio"`;
+  apartado_id AS "apartadoId", pago_previo::text AS "pagoPrevio", lavanderia_orden_id AS "lavanderiaId"`;
 
 export async function rutasPorCobrar(app: FastifyInstance) {
   const usuarioDe = (req: unknown) => ((req as { sesionCaja?: { u?: string } }).sesionCaja?.u) ?? null;
@@ -66,7 +68,8 @@ export async function rutasPorCobrar(app: FastifyInstance) {
     }
     return { id: f.id, numero: f.numero, notas: f.notas, cliente: cl ?? null, ...resumen(q), plazos,
       /** Si nació de un apartado: lo que el cliente ya abonó (no se cobra otra vez) */
-      apartado: f.apartadoId ? { codigo: f.notas?.match(/APA-\d+/)?.[0] ?? "Apartado", pagado: f.pagoPrevio } : null };
+      apartado: f.apartadoId ? { codigo: f.notas?.match(/APA-\d+/)?.[0] ?? "Apartado", pagado: f.pagoPrevio }
+        : f.lavanderiaId ? { codigo: f.notas?.match(/Lavandería #\d+/)?.[0] ?? "Lavandería", pagado: f.pagoPrevio } : null };
   });
 
   app.post("/cajas/:cajaId/por-cobrar/:id/cobrar", async (req, rep) => {
@@ -89,8 +92,8 @@ export async function rutasPorCobrar(app: FastifyInstance) {
       // Venta a plazos: la caja cobra solo la inicial; el resto lo pone el servidor a crédito
       let pagos = b.pagos, autorizacionCredito: string | undefined, saldoAntes = new Decimal(0), cobradoInicial = new Decimal(0);
       const previo = new Decimal(f.pagoPrevio);
-      const pagoPrevio = previo.gt(0) ? [{ formaPago: "OTRO" as const, monto: previo.toFixed(2), referencia: `Apartado ${f.notas?.match(/APA-\d+/)?.[0] ?? ""}`.trim() }] : [];
-      if (!f.apartadoId && !b.pagos.length) throw new ErrorNegocio("Falta la forma de pago");
+      const pagoPrevio = previo.gt(0) ? [{ formaPago: "OTRO" as const, monto: previo.toFixed(2), referencia: f.lavanderiaId ? `Abono ${f.notas?.match(/Lavandería #\d+/)?.[0] ?? "lavandería"}` : `Apartado ${f.notas?.match(/APA-\d+/)?.[0] ?? ""}`.trim() }] : [];
+      if (!f.apartadoId && !f.lavanderiaId && !b.pagos.length) throw new ErrorNegocio("Falta la forma de pago");
       if (f.planId) {
         if (!f.clienteId) throw new ErrorNegocio("La venta a plazos requiere un cliente");
         if (b.pagos.some((p) => p.formaPago === "CREDITO")) throw new ErrorNegocio("En una venta a plazos la caja cobra solo la inicial; el resto queda a crédito solo");
@@ -108,13 +111,13 @@ export async function rutasPorCobrar(app: FastifyInstance) {
         autorizacionCredito = autorizacionDirecta(aprobador ?? usuarioId, nombreAp ?? "Administración", "venta.credito", cajaId);
         saldoAntes = new Decimal((await c.query("SELECT COALESCE(SUM(monto),0) AS s FROM cxc_movimientos WHERE cliente_id = $1", [f.clienteId])).rows[0].s);
       }
-      if (f.apartadoId && !f.planId) {
+      if ((f.apartadoId || f.lavanderiaId) && !f.planId) {
         // De contado: lo abonado en el apartado entra como pago previo y la caja cobra solo lo que falta
         const total = new Decimal(resumen(await cotizar(c, ctx, { clienteId: f.clienteId ?? undefined, items: f.items, excluirApartado: f.id }, false)).total);
         const falta = total.minus(previo);
         if (falta.lt(0)) throw new ErrorNegocio("Lo abonado en el apartado es mayor que el total: pida a la oficina que revise los precios");
         const cobrando = b.pagos.reduce((a, p) => a.plus(p.monto), new Decimal(0));
-        if (!cobrando.eq(falta)) throw new ErrorNegocio(`Falta cobrar RD$ ${falta.toFixed(2)} (el total es RD$ ${total.toFixed(2)} y ya se abonaron RD$ ${previo.toFixed(2)} en el apartado)`);
+        if (!cobrando.eq(falta)) throw new ErrorNegocio(`Falta cobrar RD$ ${falta.toFixed(2)} (el total es RD$ ${total.toFixed(2)} y ya se abonaron RD$ ${previo.toFixed(2)} ${f.lavanderiaId ? "a la orden" : "en el apartado"})`);
         pagos = [...b.pagos, ...pagoPrevio];
       }
       const hayDescuento = f.items.some((i) => Number(i.descuentoManual ?? 0) > 0);
@@ -129,6 +132,7 @@ export async function rutasPorCobrar(app: FastifyInstance) {
       }, { exigirSeries: true, omitirLimiteCredito: !!f.excepcionPor });
       const ventaId = (v as { id: string }).id;
       await c.query("UPDATE ventas_por_cobrar SET estado = 'COBRADA', cerrada_en = now(), cerrada_por = $2, venta_id = $3 WHERE id = $1", [id, usuarioId, ventaId]);
+      if (f.lavanderiaId) await c.query("UPDATE lavanderia_ordenes SET estado = 'ENTREGADO', entregado_en = now(), venta_id = $2, por_cobrar_id = NULL WHERE id = $1 AND estado = 'LISTO'", [f.lavanderiaId, ventaId]);
       if (f.apartadoId) await c.query("UPDATE apartados SET estado = 'COMPLETADO', venta_id = $2, cerrado_en = now(), cerrado_por = $3, venta_por_cobrar_id = NULL WHERE id = $1 AND estado = 'ACTIVO'", [f.apartadoId, ventaId, usuarioId]);
       if (!f.planId) {
         // Venta sin plan: comisión sobre lo que entró de verdad (el crédito simple se comisiona al cobrarlo)
@@ -163,6 +167,7 @@ export async function rutasPorCobrar(app: FastifyInstance) {
     const r = await pool.query("UPDATE ventas_por_cobrar SET estado = 'ANULADA', cerrada_en = now(), cerrada_por = $3 WHERE id = $1 AND caja_id = $2 AND estado = 'PENDIENTE'", [id, cajaId, usuarioDe(req)]);
     if (!r.rowCount) throw new ErrorNegocio("Esa venta ya no está pendiente", 404);
     await pool.query("UPDATE apartados SET venta_por_cobrar_id = NULL WHERE venta_por_cobrar_id = $1 AND estado = 'ACTIVO'", [id]); // el apartado sigue activo
+    await pool.query("UPDATE lavanderia_ordenes SET por_cobrar_id = NULL WHERE por_cobrar_id = $1", [id]); // la orden de lavandería sigue lista y se puede volver a enviar
     return { ok: true };
   });
 }

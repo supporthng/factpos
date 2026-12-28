@@ -354,6 +354,8 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       cajaId: uuid, clienteId: uuid.optional(), items: ItemsSchema, notas: z.string().trim().max(300).optional(),
       /** Mueblería: la venta nace de un apartado. Lo ya abonado entra como pago previo; los productos son los del apartado. */
       apartadoId: uuid.optional(),
+      /** Lavandería: la venta nace de una orden lista; los productos son los de la orden y lo abonado entra como pago previo */
+      lavanderiaOrdenId: uuid.optional(),
       /** Caja v2: de dónde viene la venta y su referencia (orden y placa, por ejemplo) */
       origen: z.string().trim().min(1).max(30).optional(), referencia: z.string().trim().max(80).optional(),
       motivoDescuento: z.string().trim().max(200).optional(), motivoPrecio: z.string().trim().max(200).optional(),
@@ -376,6 +378,19 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       pagoPrevio = ap.pagado;
       b.notas = `Apartado APA-${ap.numero.padStart(4, "0")}${b.notas ? ` · ${b.notas}` : ""}`.slice(0, 300);
     }
+    let lavanderia: { id: string; numero: string } | null = null;
+    if (b.lavanderiaOrdenId) {
+      const o = (await pool.query<{ id: string; numero: string; cliente_id: string | null; lineas: { presentacionId: string; cantidad: number }[]; abonado: string }>(
+        `SELECT o.id, o.numero::text, o.cliente_id, o.lineas, COALESCE((SELECT SUM(a.monto) FROM lavanderia_abonos a WHERE a.orden_id = o.id), 0)::text AS abonado
+           FROM lavanderia_ordenes o JOIN sucursales s ON s.id = o.sucursal_id
+          WHERE o.id = $1 AND s.empresa_id = $2 AND o.sucursal_id = $3 AND o.estado = 'LISTO' AND o.por_cobrar_id IS NULL`, [b.lavanderiaOrdenId, empresaDe(req), ctx.sucursalId])).rows[0];
+      if (!o) throw new ErrorNegocio("Esa orden ya no está lista, ya va a caja, o es de otra sucursal", 409);
+      if (o.cliente_id) b.clienteId = o.cliente_id;
+      b.items = o.lineas.map((l) => ({ presentacionId: l.presentacionId, cantidad: String(l.cantidad) }));
+      pagoPrevio = o.abonado;
+      b.notas = `Lavandería #${o.numero}${b.notas ? ` · ${b.notas}` : ""}`.slice(0, 300);
+      lavanderia = { id: o.id, numero: o.numero };
+    }
     await exigirPermisosItems(req, b.cajaId, b.items, b.motivoDescuento, b.motivoPrecio);
     await exigirSeriesPresentes(pool, b.items);
     const q = resumen(await cotizar(pool, ctx, { clienteId: b.clienteId, items: b.items, ...(b.apartadoId ? { excluirApartado: b.apartadoId } : {}) }, false)); // valida precios, existencia y cliente
@@ -386,6 +401,9 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       const pids = (await pool.query<{ p: string }>("SELECT producto_id AS p FROM presentaciones WHERE id = ANY($1::uuid[])", [b.items.map((i) => i.presentacionId)])).rows.map((r) => r.p);
       const conReceta = await productosConReceta(pool, ctx.empresaId, pids);
       if (conReceta.length) throw new ErrorNegocio(`RECETA: ${conReceta.join(", ")} se vende con receta: anote el paciente y el médico`, 428);
+    }
+    if (lavanderia && new Decimal(pagoPrevio).gt((q as { total: string }).total)) {
+      throw new ErrorNegocio(`Lo abonado (RD$ ${new Decimal(pagoPrevio).toFixed(2)}) es mayor que el total de hoy (RD$ ${(q as { total: string }).total}): revise los precios del servicio.`);
     }
     const id = uuidv7();
     // Venta a plazos: plan, inicial y garante. Si el cliente no cumple, solo un supervisor con «Vender a crédito» la puede enviar.
@@ -407,10 +425,11 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       await c.query("SELECT pg_advisory_xact_lock(hashtext('por_cobrar:' || $1))", [ctx.sucursalId]);
       const r = await c.query<{ numero: string }>(
         `INSERT INTO ventas_por_cobrar (id, sucursal_id, numero, caja_id, cliente_id, items, total, notas, motivo_descuento, motivo_precio, creada_por,
-                                        plan_id, inicial, primera_cuota, garante_nombre, garante_documento, garante_telefono, excepciones, excepcion_motivo, excepcion_por, receta, apartado_id, pago_previo, origen, referencia)
-         VALUES ($1,$2,(SELECT COALESCE(MAX(numero),0)+1 FROM ventas_por_cobrar WHERE sucursal_id = $2),$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21,$22,$23,$24) RETURNING numero::text`,
+                                        plan_id, inicial, primera_cuota, garante_nombre, garante_documento, garante_telefono, excepciones, excepcion_motivo, excepcion_por, receta, apartado_id, pago_previo, origen, referencia, lavanderia_orden_id)
+         VALUES ($1,$2,(SELECT COALESCE(MAX(numero),0)+1 FROM ventas_por_cobrar WHERE sucursal_id = $2),$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21,$22,$23,$24,$25) RETURNING numero::text`,
         [id, ctx.sucursalId, b.cajaId, b.clienteId ?? null, JSON.stringify(b.items), (q as { total: string }).total, b.notas ?? null, b.motivoDescuento ?? null, b.motivoPrecio ?? null, usuarioDe(req),
-         fin?.planId ?? null, fin?.inicial ?? "0", fin?.primera ?? null, fin?.garante?.nombre ?? null, fin?.garante?.documento ?? null, fin?.garante?.telefono ?? null, fin?.excepciones ?? [], fin?.motivo ?? null, fin?.por ?? null, b.receta ? JSON.stringify(b.receta) : null, b.apartadoId ?? null, pagoPrevio, b.origen ?? null, b.referencia || null]);
+         fin?.planId ?? null, fin?.inicial ?? "0", fin?.primera ?? null, fin?.garante?.nombre ?? null, fin?.garante?.documento ?? null, fin?.garante?.telefono ?? null, fin?.excepciones ?? [], fin?.motivo ?? null, fin?.por ?? null, b.receta ? JSON.stringify(b.receta) : null, b.apartadoId ?? null, pagoPrevio, b.origen ?? null, b.referencia || null, lavanderia?.id ?? null]);
+      if (lavanderia) await c.query("UPDATE lavanderia_ordenes SET por_cobrar_id = $2 WHERE id = $1 AND por_cobrar_id IS NULL", [lavanderia.id, id]);
       if (b.apartadoId) await c.query("UPDATE apartados SET venta_por_cobrar_id = $2 WHERE id = $1 AND venta_por_cobrar_id IS NULL", [b.apartadoId, id]);
       return r.rows[0].numero;
     });

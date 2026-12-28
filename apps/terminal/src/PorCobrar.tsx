@@ -114,7 +114,7 @@ export function PanelPorCobrar({ ajustes, permitirSin, onCobrada, onCerrar, text
       <Modal titulo={`Cobrar #${detalle.numero}`} onCerrar={() => setCobrando(false)}>
         <p><b>{detalle.cliente?.nombre ?? "Consumidor final"}</b>{detalle.cliente?.documento && <span className="suave"> · {detalle.cliente.documento}</span>}</p>
         <p style={{ margin: "4px 0 10px" }}><span className="suave">{detalle.apartado ? "Falta por cobrar" : detalle.plazos ? "Inicial a cobrar" : "Total a cobrar"}</span><br /><b style={{ fontSize: "1.9em" }}>{rd(total)}</b></p>
-        {detalle.apartado && <p className="suave" style={{ margin: "0 0 10px" }}>Apartado {detalle.apartado.codigo}: el cliente ya abonó {rd(detalle.apartado.pagado)}, que entra como pago de esta factura.{totalC === 0 ? " No hay nada más que cobrar: la factura se emite ahora." : ""}</p>}
+        {detalle.apartado && <p className="suave" style={{ margin: "0 0 10px" }}>{/^Lavander/.test(detalle.apartado.codigo) ? "" : "Apartado "}{detalle.apartado.codigo}: el cliente ya abonó {rd(detalle.apartado.pagado)}, que entra como pago de esta factura.{totalC === 0 ? " No hay nada más que cobrar: la factura se emite ahora." : ""}</p>}
         {detalle.plazos && <p className="suave" style={{ margin: "0 0 10px" }}>La factura es de {rd(detalle.total)}. Al cobrar la inicial, {rd(detalle.plazos.financiado)} quedan a crédito en {detalle.plazos.cuotas} cuotas.</p>}
         <SelectorComprobante tipo={tipo} onTipo={setTipo} permitirSin={permitirSin} compacto />
         {totalC > 0 && <div className="fila-acciones" style={{ marginTop: 8 }}>

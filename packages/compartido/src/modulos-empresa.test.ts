@@ -19,6 +19,12 @@ describe("módulos de la empresa", () => {
     expect(tieneModulo("SALON", "TIENDA")).toBe(false);
     expect(tieneModulo("SALON", "TIENDA", ["SALON"])).toBe(true);
   });
+  it("la lavandería solo existe si se enciende y no enciende el lavado de vehículos", () => {
+    expect(tieneModulo("LAVANDERIA", "TIENDA")).toBe(false);
+    expect(tieneModulo("LAVANDERIA", "TIENDA", ["LAVANDERIA"])).toBe(true);
+    expect(tieneModulo("LAVADO", "TIENDA", ["LAVANDERIA"])).toBe(false);
+    expect(tieneMesas("TIENDA", ["LAVANDERIA"])).toBe(false);
+  });
   it("sin duplicados y se ignora lo desconocido", () => {
     expect(modulosDeEmpresa("BAR", ["MESAS", "MESAS", "OTRO"])).toEqual(["MESAS"]);
     expect(modulosDeEmpresa("TIENDA", ["OTRO"])).toEqual([]);
