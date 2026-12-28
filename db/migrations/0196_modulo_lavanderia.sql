@@ -42,3 +42,22 @@ CREATE TABLE lavanderia_ordenes (
     UNIQUE (sucursal_id, numero)
 );
 CREATE INDEX ix_lavanderia_ordenes_estado ON lavanderia_ordenes (sucursal_id, estado, entrada_en DESC);
+
+-- Abonos (pago adelantado): el cliente deja un abono al recibir la ropa; al entregar, lo abonado entra a la factura como pago previo
+-- (igual que en los apartados) y la caja cobra solo lo que falta.
+CREATE TABLE lavanderia_abonos (
+    id          UUID PRIMARY KEY,
+    orden_id    UUID NOT NULL REFERENCES lavanderia_ordenes(id),
+    numero      INTEGER NOT NULL,                  -- consecutivo dentro de la orden (recibo «Abono 1», «Abono 2»…)
+    monto       NUMERIC(14,2) NOT NULL CHECK (monto > 0),
+    forma_pago  VARCHAR(20) NOT NULL CHECK (forma_pago IN ('EFECTIVO','TARJETA','TRANSFERENCIA','OTRO')),
+    referencia  VARCHAR(60),
+    usuario_id  UUID REFERENCES usuarios(id),
+    creado_en   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (orden_id, numero)
+);
+CREATE TRIGGER tr_lavanderia_abonos_inmutable BEFORE UPDATE OR DELETE ON lavanderia_abonos FOR EACH ROW EXECUTE FUNCTION fn_inmutable();
+
+-- La orden enviada a la caja para cobrarse (una sola vez a la vez), y la venta por cobrar que nace de ella
+ALTER TABLE lavanderia_ordenes ADD COLUMN por_cobrar_id UUID;
+ALTER TABLE ventas_por_cobrar ADD COLUMN IF NOT EXISTS lavanderia_orden_id UUID REFERENCES lavanderia_ordenes(id);

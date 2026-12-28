@@ -14,7 +14,7 @@ type Estado = "RECIBIDO" | "EN_PROCESO" | "LISTO" | "ENTREGADO" | "CANCELADO";
 interface Linea { servicioId: string; servicio: string; unidad: "PRENDA" | "LIBRA" | "KILO"; presentacionId: string; cantidad: number }
 interface Orden {
   id: string; numero: string; estado: Estado; cliente: string; telefono: string | null; lineas: Linea[]; prendas: number; notas: string | null; ventaId: string | null;
-  prometidaPara: string; sucursalId: string; clienteDatos: ClienteB | null; entradaEn: string; listoEn: string | null;
+  abonado: string; enCaja: boolean; prometidaPara: string; sucursalId: string; clienteDatos: ClienteB | null; entradaEn: string; listoEn: string | null;
 }
 interface Servicio { id: string; nombre: string; unidad: "PRENDA" | "LIBRA" | "KILO"; presentacionId: string; diasEntrega: number; activo: boolean }
 const UNIDAD: Record<string, [string, string]> = { PRENDA: ["prenda", "prendas"], LIBRA: ["libra", "libras"], KILO: ["kilo", "kilos"] };
@@ -67,6 +67,8 @@ function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void
   const ordenes = useDatos<Orden[]>(`/central/lavanderia/ordenes?estado=ACTIVAS${buscar.trim() ? `&buscar=${encodeURIComponent(buscar.trim())}` : ""}`);
   const [nueva, setNueva] = useState(false);
   const [cobrando, setCobrando] = useState<Orden | null>(null);
+  const [abonando, setAbonando] = useState<Orden | null>(null);
+  const [aCaja, setACaja] = useState<Orden | null>(null);
   const actuar = async (ruta: string, cuerpo?: unknown, ok?: string) => {
     try { await api(ruta, { metodo: "POST", cuerpo: cuerpo ?? {} }); if (ok) aviso(ok); void ordenes.recargar(); }
     catch (e) { aviso((e as Error).message, "error"); }
@@ -84,6 +86,7 @@ function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void
       }} />;
   }
   const lista = ordenes.datos ?? [];
+  const dinero = (v: string | number) => `RD$ ${Number(v).toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const hoy = hoyRD();
   const COL = [["RECIBIDO", "Recibida"], ["EN_PROCESO", "En proceso"], ["LISTO", "Lista para entregar"]] as const;
   return (
@@ -94,6 +97,8 @@ function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void
         <button className="boton" onClick={() => void ordenes.recargar()}>Actualizar</button>
       </div>
       <Aviso texto={ordenes.error} />
+      {abonando && <Abonar orden={abonando} onCerrar={() => setAbonando(null)} onListo={(m) => { setAbonando(null); aviso(m); void ordenes.recargar(); }} />}
+      {aCaja && <EnviarACaja orden={aCaja} onCerrar={() => setACaja(null)} onListo={(m) => { setACaja(null); aviso(m); void ordenes.recargar(); }} />}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 12, alignItems: "start" }}>
         {COL.map(([est, titulo]) => {
           const f = lista.filter((o) => o.estado === est);
@@ -112,14 +117,18 @@ function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void
                     <ul style={{ margin: "6px 0 6px 18px", padding: 0 }}>{o.lineas.map((l) => <li key={l.servicioId}>{l.servicio} · {cant(l)}</li>)}</ul>
                     {o.prendas > 0 && <p className="pequeno" style={{ margin: "0 0 4px" }}>Piezas recibidas: <b>{o.prendas}</b></p>}
                     {o.notas && <p className="suave pequeno" style={{ margin: "0 0 6px" }}>{o.notas}</p>}
+                    {Number(o.abonado) > 0 && <p className="pequeno" style={{ margin: "0 0 6px" }}>Abonado: <b>{dinero(o.abonado)}</b>{o.enCaja ? " · ya está en caja para cobrarse" : ""}</p>}
                     <div className="fila-acciones" style={{ flexWrap: "wrap" }}>
                       {o.estado === "RECIBIDO" && <button className="boton primario" onClick={() => void actuar(`/central/lavanderia/ordenes/${o.id}/estado`, { estado: "EN_PROCESO" })}>Empezar</button>}
                       {o.estado !== "LISTO" && <button className={"boton" + (o.estado === "EN_PROCESO" ? " primario" : "")} onClick={() => void actuar(`/central/lavanderia/ordenes/${o.id}/estado`, { estado: "LISTO" })}>Marcar lista</button>}
                       {o.estado === "LISTO" && <>
-                        <button className="boton primario" onClick={() => setCobrando(o)}>Cobrar y entregar</button>
+                        {Number(o.abonado) > 0
+                          ? <button className="boton primario" disabled={o.enCaja} onClick={() => setACaja(o)}>{o.enCaja ? "En caja" : "Enviar a caja (cobra lo que falta)"}</button>
+                          : <button className="boton primario" onClick={() => setCobrando(o)}>Cobrar y entregar</button>}
                         {o.telefono && <a className="boton" target="_blank" rel="noreferrer"
                           href={whatsapp(o.telefono, `Hola ${o.cliente.split(" ")[0]}, su ropa (ticket #${o.numero}) ya está lista. ¡Lo esperamos!`)}>Avisar por WhatsApp</a>}
                       </>}
+                      {!o.enCaja && <button className="boton" onClick={() => setAbonando(o)}>Abonar</button>}
                       <button className="boton" onClick={() => void imprimirTicket(o).catch((e) => aviso((e as Error).message, "error"))}>Imprimir ticket</button>
                       <button className="boton" onClick={() => confirm(`¿Cancelar la orden #${o.numero} de ${o.cliente}?`) && void actuar(`/central/lavanderia/ordenes/${o.id}/estado`, { estado: "CANCELADO" }, "Orden cancelada.")}>Cancelar</button>
                     </div>
@@ -257,5 +266,71 @@ function Servicios({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => voi
         ))}
       </div>
     </>
+  );
+}
+
+/** Abono (pago adelantado): queda registrado en la orden y se descuenta al cobrar al entregar */
+function Abonar({ orden, onCerrar, onListo }: { orden: Orden; onCerrar: () => void; onListo: (m: string) => void }) {
+  const [monto, setMonto] = useState("");
+  const [forma, setForma] = useState("EFECTIVO");
+  const [ref, setRef] = useState("");
+  const [err, setErr] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  const guardar = async () => {
+    setErr(""); setGuardando(true);
+    try {
+      const r = await api<{ numero: number }>(`/central/lavanderia/ordenes/${orden.id}/abonos`, { metodo: "POST", cuerpo: { monto: monto.trim(), formaPago: forma, ...(ref.trim() ? { referencia: ref.trim() } : {}) } });
+      onListo(`Abono ${r.numero} de RD$ ${monto} guardado en la orden #${orden.numero}.`);
+    } catch (e) { setErr((e as Error).message); } finally { setGuardando(false); }
+  };
+  return (
+    <div className="panel" style={{ marginBottom: 12, maxWidth: 420 }}>
+      <h3 style={{ marginTop: 0 }}>Abono a la orden #{orden.numero} · {orden.cliente}</h3>
+      {Number(orden.abonado) > 0 && <p className="suave pequeno">Ya abonado: RD$ {Number(orden.abonado).toFixed(2)}</p>}
+      <label>Monto (RD$)<input inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value.replace(",", "."))} autoFocus /></label>
+      <label>Forma de pago
+        <select value={forma} onChange={(e) => setForma(e.target.value)}>
+          <option value="EFECTIVO">Efectivo</option><option value="TARJETA">Tarjeta</option><option value="TRANSFERENCIA">Transferencia</option><option value="OTRO">Otro</option>
+        </select>
+      </label>
+      {forma !== "EFECTIVO" && <label>Referencia<input value={ref} onChange={(e) => setRef(e.target.value)} maxLength={60} /></label>}
+      <Aviso texto={err} />
+      <div className="fila-acciones">
+        <button className="boton primario" disabled={guardando || !/^\d+(\.\d{1,2})?$/.test(monto.trim()) || !(Number(monto) > 0)} onClick={() => void guardar()}>{guardando ? "Guardando…" : "Guardar abono"}</button>
+        <button className="boton" onClick={onCerrar}>Cancelar</button>
+      </div>
+    </div>
+  );
+}
+
+/** Envía la orden lista (con sus abonos) a una caja: el cajero cobra solo lo que falta y la orden queda entregada */
+function EnviarACaja({ orden, onCerrar, onListo }: { orden: Orden; onCerrar: () => void; onListo: (m: string) => void }) {
+  const cajas = useDatos<{ cajaId: string; caja: string; tipo?: string; sucursalId: string; sucursal: string }[]>("/central/facturas/cajas-abiertas");
+  const lista = (cajas.datos ?? []).filter((c) => c.tipo !== "FACTURACION" && c.sucursalId === orden.sucursalId);
+  const [cajaId, setCajaId] = useState("");
+  const [err, setErr] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  const elegida = cajaId || lista[0]?.cajaId || "";
+  const enviar = async () => {
+    setErr(""); setGuardando(true);
+    try {
+      await api("/central/por-cobrar", { metodo: "POST", cuerpo: { cajaId: elegida, items: orden.lineas.map((l) => ({ presentacionId: l.presentacionId, cantidad: String(l.cantidad) })), lavanderiaOrdenId: orden.id, origen: "LAVANDERIA", referencia: `Lavandería #${orden.numero}` } });
+      onListo(`Orden #${orden.numero} enviada a caja: el cajero cobra lo que falta (ya abonó RD$ ${Number(orden.abonado).toFixed(2)}).`);
+    } catch (e) { setErr((e as Error).message); } finally { setGuardando(false); }
+  };
+  return (
+    <div className="panel" style={{ marginBottom: 12, maxWidth: 420 }}>
+      <h3 style={{ marginTop: 0 }}>Enviar a caja · orden #{orden.numero}</h3>
+      <p className="suave pequeno">Ya abonó RD$ {Number(orden.abonado).toFixed(2)}. La caja cobra solo el resto.</p>
+      {!lista.length && !cajas.cargando && <p className="texto-error pequeno">No hay una caja abierta en esta sucursal.</p>}
+      {!!lista.length && <label>Caja
+        <select value={elegida} onChange={(e) => setCajaId(e.target.value)}>{lista.map((c) => <option key={c.cajaId} value={c.cajaId}>{c.caja}</option>)}</select>
+      </label>}
+      <Aviso texto={err} />
+      <div className="fila-acciones">
+        <button className="boton primario" disabled={guardando || !elegida} onClick={() => void enviar()}>{guardando ? "Enviando…" : "Enviar a caja"}</button>
+        <button className="boton" onClick={onCerrar}>Cancelar</button>
+      </div>
+    </div>
   );
 }

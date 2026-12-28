@@ -72,7 +72,8 @@ export async function rutasLavanderia(app: FastifyInstance) {
     SELECT o.id, o.numero::text, o.estado, o.cliente_nombre AS cliente, o.telefono, o.lineas, o.prendas, o.notas, o.venta_id AS "ventaId",
            o.prometida_para::text AS "prometidaPara", o.sucursal_id AS "sucursalId", o.cliente_id AS "clienteId",
            CASE WHEN c.id IS NULL THEN NULL ELSE jsonb_build_object('id', c.id, 'nombre', c.nombre, 'documento', c.documento, 'tipoDocumento', c.tipo_documento, 'telefono', c.telefono, 'correo', c.correo) END AS "clienteDatos",
-           o.entrada_en AS "entradaEn", o.listo_en AS "listoEn", o.entregado_en AS "entregadoEn"
+           o.entrada_en AS "entradaEn", o.listo_en AS "listoEn", o.entregado_en AS "entregadoEn",
+           COALESCE((SELECT SUM(a.monto) FROM lavanderia_abonos a WHERE a.orden_id = o.id), 0)::text AS abonado, (o.por_cobrar_id IS NOT NULL) AS "enCaja"
       FROM lavanderia_ordenes o JOIN sucursales s ON s.id = o.sucursal_id LEFT JOIN clientes c ON c.id = o.cliente_id`;
   app.get("/central/lavanderia/ordenes", async (req) => {
     const { estado, sucursalId, buscar } = z.object({ estado: z.enum(["ACTIVAS", "HOY", "TODAS"]).default("ACTIVAS"), sucursalId: uuid.optional(), buscar: z.string().trim().max(40).optional() }).parse(req.query);
@@ -132,9 +133,36 @@ export async function rutasLavanderia(app: FastifyInstance) {
       const o = await cargar(c, id, empresaDe(req));
       const validas: Record<string, string[]> = { EN_PROCESO: ["RECIBIDO"], LISTO: ["RECIBIDO", "EN_PROCESO"], CANCELADO: ["RECIBIDO", "EN_PROCESO", "LISTO"] };
       if (!validas[estado].includes(o.estado)) throw new ErrorNegocio(`No se puede pasar a ${estado} desde ${o.estado}`);
+      if (estado === "CANCELADO" && (await c.query("SELECT 1 FROM lavanderia_abonos WHERE orden_id = $1 LIMIT 1", [id])).rowCount) {
+        throw new ErrorNegocio("Esta orden tiene abonos: no se cancela. Cobre lo que falte o resuelva la devolución del abono con el administrador.");
+      }
       await c.query(`UPDATE lavanderia_ordenes SET estado = $2::varchar, listo_en = CASE WHEN $2::varchar = 'LISTO' THEN now() ELSE listo_en END WHERE id = $1`, [id, estado]);
     });
     return { ok: true };
+  });
+  /** Abono (pago adelantado) al recibir o mientras la ropa está en proceso. Se guarda aquí; al entregar, entra a la factura como pago previo. */
+  app.post("/central/lavanderia/ordenes/:id/abonos", async (req, rep) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const b = z.object({ monto: z.string().regex(/^\d+(\.\d{1,2})?$/), formaPago: z.enum(["EFECTIVO", "TARJETA", "TRANSFERENCIA", "OTRO"]).default("EFECTIVO"), referencia: z.string().trim().max(60).optional() }).parse(req.body);
+    if (!(Number(b.monto) > 0)) throw new ErrorNegocio("El abono debe ser mayor que cero");
+    const abonoId = uuidv7();
+    const numero = await enTransaccion(async (c) => {
+      const o = await cargar(c, id, empresaDe(req));
+      if (!["RECIBIDO", "EN_PROCESO", "LISTO"].includes(o.estado)) throw new ErrorNegocio("Solo se abona a una orden abierta");
+      if ((await c.query("SELECT por_cobrar_id FROM lavanderia_ordenes WHERE id = $1", [id])).rows[0].por_cobrar_id) throw new ErrorNegocio("La orden ya está en caja para cobrarse");
+      const n = (await c.query<{ n: number }>("SELECT COALESCE(MAX(numero),0)+1 AS n FROM lavanderia_abonos WHERE orden_id = $1", [id])).rows[0].n;
+      await c.query("INSERT INTO lavanderia_abonos (id, orden_id, numero, monto, forma_pago, referencia, usuario_id) VALUES ($1,$2,$3,$4,$5,$6,$7)", [abonoId, id, n, b.monto, b.formaPago, b.referencia || null, usuarioDe(req)]);
+      return n;
+    });
+    rep.code(201);
+    return { id: abonoId, numero };
+  });
+  app.get("/central/lavanderia/ordenes/:id/abonos", async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    return (await pool.query(
+      `SELECT a.id, a.numero, a.monto::text, a.forma_pago AS "formaPago", a.referencia, a.creado_en AS "creadoEn"
+         FROM lavanderia_abonos a JOIN lavanderia_ordenes o ON o.id = a.orden_id JOIN sucursales s ON s.id = o.sucursal_id
+        WHERE a.orden_id = $1 AND s.empresa_id = $2 ORDER BY a.numero`, [id, empresaDe(req)])).rows;
   });
   /** La orden se facturó (desde Nueva factura): queda ENTREGADA y enlazada a su factura */
   app.post("/central/lavanderia/ordenes/:id/factura", async (req) => {
@@ -143,6 +171,7 @@ export async function rutasLavanderia(app: FastifyInstance) {
     await enTransaccion(async (c) => {
       const o = await cargar(c, id, empresaDe(req));
       if (o.estado !== "LISTO") throw new ErrorNegocio("Solo se cobra y entrega una orden que ya está lista");
+      if ((await c.query("SELECT 1 FROM lavanderia_abonos WHERE orden_id = $1 LIMIT 1", [id])).rowCount) throw new ErrorNegocio("Esta orden tiene abonos: se cobra desde «Enviar a caja», para que lo abonado entre como pago");
       if (!(await c.query("SELECT 1 FROM ventas v JOIN sucursales s ON s.id = v.sucursal_id WHERE v.id = $1 AND s.empresa_id = $2", [ventaId, empresaDe(req)])).rowCount) throw new ErrorNegocio("Factura no encontrada", 404);
       await c.query("UPDATE lavanderia_ordenes SET estado = 'ENTREGADO', entregado_en = now(), venta_id = $2 WHERE id = $1", [id, ventaId]);
     });

@@ -43,4 +43,19 @@ describe("módulo de lavandería", () => {
     expect(p).toContain("Avisar por WhatsApp");
     expect(p).toContain("Cobrar y entregar");
   });
+
+  it("abonos: la orden con abonos se cobra por caja (pago previo) y no se cancela ni se factura directo", () => {
+    const m = leer("../../../db/migrations/0196_modulo_lavanderia.sql");
+    expect(m).toContain("CREATE TABLE lavanderia_abonos");
+    expect(m).toContain("fn_inmutable");
+    const r = leer("./rutas/central-lavanderia.ts");
+    expect(r).toContain("/central/lavanderia/ordenes/:id/abonos");
+    expect(r).toContain("Esta orden tiene abonos: no se cancela");
+    expect(r).toContain("se cobra desde «Enviar a caja»");
+    const pc = leer("./rutas/por-cobrar.ts");
+    expect(pc).toContain("!f.apartadoId && !f.lavanderiaId && !b.pagos.length");
+    expect(pc).toContain("SET por_cobrar_id = NULL"); // anular libera la orden
+    // lo existente de apartados no cambia
+    expect(pc).toContain("if (f.apartadoId) await c.query(\"UPDATE apartados SET estado = 'COMPLETADO'");
+  });
 });
