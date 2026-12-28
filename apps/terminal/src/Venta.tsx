@@ -973,7 +973,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
           items={lineas.map((l) => ({ presentacionId: l.prod.presentacionId, cantidad: l.cantidad, descuentoManual: l.descuentoManual, precioVariable: l.precioVariable, precioNuevo: l.precioCambiado, ...(l.series?.length ? { series: l.series } : {}) }))}
           aprobacionDescuento={lineas.some((l) => l.descuentoManual) ? aprobacion?.token : undefined}
           motivoDescuento={lineas.filter((l) => l.motivoDescuento).map((l) => `${l.prod.nombre}: ${l.motivoDescuento}`).join("; ") || undefined}
-          usaVales={tieneModulo("BOUTIQUE", config.tipoNegocio, config.modulosExtra)}
+          usaVales={tieneModulo("BOUTIQUE", config.tipoNegocio, config.modulosExtra) || tieneModulo("NOCTURNO", config.tipoNegocio, config.modulosExtra)}
           metodo={metodo}
           notas={notas}
           tipo={tipoComp} onTipo={setTipoComp}

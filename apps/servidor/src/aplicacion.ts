@@ -46,6 +46,7 @@ import { rutasCierre } from "./rutas/cierre.js";
 import { rutasMiTurno } from "./rutas/central-turno.js";
 import { rutasLavado } from "./rutas/central-lavado.js";
 import { rutasLavanderia } from "./rutas/central-lavanderia.js";
+import { rutasNocturno } from "./rutas/central-nocturno.js";
 import { rutasCentralSalon } from "./rutas/central-salon.js";
 import { rutasPadronCaja, rutasPadronCentral } from "./rutas/padron.js";
 import { rutasCentral } from "./rutas/central.js";
@@ -333,6 +334,7 @@ export async function crearApp() {
   await app.register(rutasMiTurno);
   await app.register(rutasLavado);
   await app.register(rutasLavanderia);
+  await app.register(rutasNocturno);
   await app.register(rutasCentralSalon);
   await app.register(rutasPadronCaja);
 

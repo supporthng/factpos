@@ -1,0 +1,235 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { uuidv7, tieneModulo } from "@factpos/compartido";
+import { pool, enTransaccion, ErrorNegocio } from "../db.js";
+import { sucursalesDe } from "../sesion.js";
+import { emitirVale } from "../vales-credito.js";
+import { Decimal } from "decimal.js";
+
+/**
+ * Discoteca y bar nocturno (módulo NOCTURNO): la noche (evento con aforo), la puerta (entradas que cobran o son cortesía, y salidas),
+ * botellas guardadas para otra noche y reservas de mesa con depósito. Las mesas y cuentas son las del módulo MESAS.
+ * Pide el permiso «admin.nocturno» y que la empresa tenga el módulo encendido (Datos de la empresa).
+ * El cobro de la entrada no se hace aquí: la pantalla manda la venta a una caja («por cobrar») y aquí solo se guarda su número.
+ */
+const uuid = z.string().uuid();
+const FORMAS = ["EFECTIVO", "TARJETA", "TRANSFERENCIA", "OTRO"] as const;
+
+export async function rutasNocturno(app: FastifyInstance) {
+  const empresaDe = (req: { headers: Record<string, unknown> }) => uuid.parse(req.headers["x-empresa-id"]);
+  const usuarioDe = (req: { headers: Record<string, unknown> }) => uuid.parse(req.headers["x-usuario-id"]);
+
+  // Sin el módulo encendido, nada de esto responde
+  app.addHook("preHandler", async (req) => {
+    if (!req.url.startsWith("/central/nocturno")) return;
+    const r = (await pool.query<{ t: string; m: string[] }>("SELECT tipo_negocio AS t, modulos_extra AS m FROM empresas WHERE id = $1", [empresaDe(req)])).rows[0];
+    if (!r || !tieneModulo("NOCTURNO", r.t, r.m)) throw new ErrorNegocio("El módulo de discoteca no está activado: se enciende en Datos de la empresa", 409);
+  });
+
+  const sucursalValida = async (req: { headers: Record<string, unknown> }, sucursalId: string | undefined) => {
+    const permitidas = sucursalesDe(req);
+    const r = await pool.query<{ id: string }>(
+      `SELECT id FROM sucursales WHERE empresa_id = $1 AND activo AND ($2::uuid IS NULL OR id = $2) AND ($3::uuid[] IS NULL OR id = ANY($3::uuid[]))
+        ORDER BY tipo = 'ALMACEN', codigo LIMIT 1`, [empresaDe(req), sucursalId ?? null, permitidas]);
+    if (!r.rows[0]) throw new ErrorNegocio("Sucursal no válida");
+    return r.rows[0].id;
+  };
+  const eventoDeLaEmpresa = async (req: { headers: Record<string, unknown> }, id: string) => {
+    const e = (await pool.query<{ id: string; estado: string; aforo: number; sucursal_id: string }>(
+      `SELECT e.id, e.estado, e.aforo, e.sucursal_id FROM disco_eventos e JOIN sucursales s ON s.id = e.sucursal_id
+        WHERE e.id = $1 AND s.empresa_id = $2 AND ($3::uuid[] IS NULL OR s.id = ANY($3::uuid[]))`, [id, empresaDe(req), sucursalesDe(req)])).rows[0];
+    if (!e) throw new ErrorNegocio("Noche no encontrada", 404);
+    return e;
+  };
+
+  // ------------------------------------------------------------------------------------------------ Tipos de entrada
+  app.get("/central/nocturno/tipos-entrada", async (req) =>
+    (await pool.query(
+      `SELECT t.id, t.nombre, t.presentacion_id AS "presentacionId", t.activo,
+              (SELECT x.precio::text FROM precios x JOIN listas_precio l ON l.id = x.lista_precio_id AND l.es_predeterminada
+                WHERE x.presentacion_id = t.presentacion_id AND x.activo ORDER BY x.sucursal_id NULLS FIRST LIMIT 1) AS precio
+         FROM disco_tipos_entrada t WHERE t.empresa_id = $1 ORDER BY t.activo DESC, t.nombre`, [empresaDe(req)])).rows);
+  const Tipo = z.object({ nombre: z.string().trim().min(2, "Escriba el nombre de la entrada").max(60), presentacionId: uuid.nullish(), activo: z.boolean().default(true) });
+  const presentacionValida = async (empresaId: string, id: string | null | undefined) => {
+    if (!id) return;
+    if (!(await pool.query("SELECT 1 FROM presentaciones pr JOIN productos po ON po.id = pr.producto_id WHERE pr.id = $1 AND po.empresa_id = $2", [id, empresaId])).rowCount)
+      throw new ErrorNegocio("La presentación elegida no existe en el catálogo");
+  };
+  const duplicado = (e: unknown) => { if ((e as { code?: string }).code === "23505") throw new ErrorNegocio("Ya hay una entrada con ese nombre"); throw e; };
+  app.post("/central/nocturno/tipos-entrada", async (req, rep) => {
+    const b = Tipo.parse(req.body);
+    await presentacionValida(empresaDe(req), b.presentacionId);
+    const id = uuidv7();
+    try { await pool.query("INSERT INTO disco_tipos_entrada (id, empresa_id, nombre, presentacion_id, activo) VALUES ($1,$2,$3,$4,$5)", [id, empresaDe(req), b.nombre, b.presentacionId ?? null, b.activo]); }
+    catch (e) { duplicado(e); }
+    rep.code(201);
+    return { id };
+  });
+  app.put("/central/nocturno/tipos-entrada/:id", async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const b = Tipo.parse(req.body);
+    await presentacionValida(empresaDe(req), b.presentacionId);
+    try {
+      const r = await pool.query("UPDATE disco_tipos_entrada SET nombre = $3, presentacion_id = $4, activo = $5 WHERE id = $1 AND empresa_id = $2", [id, empresaDe(req), b.nombre, b.presentacionId ?? null, b.activo]);
+      if (!r.rowCount) throw new ErrorNegocio("Entrada no encontrada", 404);
+    } catch (e) { if (e instanceof ErrorNegocio) throw e; duplicado(e); }
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------------------------------------------ La noche y la puerta
+  const SQL_RESUMEN = `
+    SELECT e.id, e.nombre, e.aforo, e.estado, e.abierto_en AS "abiertoEn", e.cerrado_en AS "cerradoEn", e.sucursal_id AS "sucursalId",
+           COALESCE((SELECT SUM(cantidad) FILTER (WHERE sentido = 'ENTRA') FROM disco_ingresos WHERE evento_id = e.id), 0)::int AS entraron,
+           COALESCE((SELECT SUM(cantidad) FILTER (WHERE sentido = 'SALE') FROM disco_ingresos WHERE evento_id = e.id), 0)::int AS salieron,
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('tipoEntradaId', x.tipo_entrada_id, 'nombre', x.nombre, 'cantidad', x.n, 'cobra', x.cobra) ORDER BY x.nombre)
+                       FROM (SELECT i.tipo_entrada_id, COALESCE(t.nombre, 'Sin tipo') AS nombre, SUM(i.cantidad)::int AS n, (t.presentacion_id IS NOT NULL) AS cobra
+                               FROM disco_ingresos i LEFT JOIN disco_tipos_entrada t ON t.id = i.tipo_entrada_id
+                              WHERE i.evento_id = e.id AND i.sentido = 'ENTRA' GROUP BY i.tipo_entrada_id, t.nombre, t.presentacion_id) x), '[]'::jsonb) AS "porTipo"
+      FROM disco_eventos e JOIN sucursales s ON s.id = e.sucursal_id`;
+  /** La noche abierta de la sucursal (o null) con lo que lleva */
+  app.get("/central/nocturno/noche", async (req) => {
+    const { sucursalId } = z.object({ sucursalId: uuid.optional() }).parse(req.query);
+    const suc = await sucursalValida(req, sucursalId);
+    const r = await pool.query(`${SQL_RESUMEN} WHERE e.sucursal_id = $1 AND e.estado = 'ABIERTO' AND s.empresa_id = $2`, [suc, empresaDe(req)]);
+    return r.rows[0] ?? null;
+  });
+  app.get("/central/nocturno/noches", async (req) => {
+    const { sucursalId } = z.object({ sucursalId: uuid.optional() }).parse(req.query);
+    const suc = await sucursalValida(req, sucursalId);
+    return (await pool.query(`${SQL_RESUMEN} WHERE e.sucursal_id = $1 AND s.empresa_id = $2 ORDER BY e.abierto_en DESC LIMIT 30`, [suc, empresaDe(req)])).rows;
+  });
+  app.post("/central/nocturno/noche", async (req, rep) => {
+    const b = z.object({ nombre: z.string().trim().min(2, "Escriba el nombre de la noche").max(80), aforo: z.coerce.number().int().min(0).max(100000).default(0), sucursalId: uuid.optional() }).parse(req.body);
+    const suc = await sucursalValida(req, b.sucursalId);
+    const id = uuidv7();
+    try { await pool.query("INSERT INTO disco_eventos (id, sucursal_id, nombre, aforo, abierto_por) VALUES ($1,$2,$3,$4,$5)", [id, suc, b.nombre, b.aforo, usuarioDe(req)]); }
+    catch (e) { if ((e as { code?: string }).code === "23505") throw new ErrorNegocio("Ya hay una noche abierta en esta sucursal: ciérrela primero"); throw e; }
+    rep.code(201);
+    return { id };
+  });
+  app.post("/central/nocturno/noche/:id/cerrar", async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const e = await eventoDeLaEmpresa(req, id);
+    if (e.estado !== "ABIERTO") throw new ErrorNegocio("Esa noche ya está cerrada");
+    await pool.query("UPDATE disco_eventos SET estado = 'CERRADO', cerrado_en = now() WHERE id = $1", [id]);
+    return { ok: true };
+  });
+  /** Una o varias personas que entran o salen. Si el aforo se llena, rechaza salvo que se confirme con `forzar`. */
+  app.post("/central/nocturno/noche/:id/ingresos", async (req, rep) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const b = z.object({
+      tipoEntradaId: uuid.nullish(), sentido: z.enum(["ENTRA", "SALE"]).default("ENTRA"), cantidad: z.coerce.number().int().min(1).max(500).default(1),
+      porCobrarId: uuid.nullish(), forzar: z.boolean().default(false),
+    }).parse(req.body);
+    await enTransaccion(async (c) => {
+      const e = (await c.query<{ estado: string; aforo: number }>(
+        `SELECT e.estado, e.aforo FROM disco_eventos e JOIN sucursales s ON s.id = e.sucursal_id WHERE e.id = $1 AND s.empresa_id = $2 AND ($3::uuid[] IS NULL OR s.id = ANY($3::uuid[])) FOR UPDATE OF e`,
+        [id, empresaDe(req), sucursalesDe(req)])).rows[0];
+      if (!e) throw new ErrorNegocio("Noche no encontrada", 404);
+      if (e.estado !== "ABIERTO") throw new ErrorNegocio("Esa noche ya está cerrada");
+      if (b.tipoEntradaId && !(await c.query("SELECT 1 FROM disco_tipos_entrada WHERE id = $1 AND empresa_id = $2", [b.tipoEntradaId, empresaDe(req)])).rowCount) throw new ErrorNegocio("Entrada no encontrada", 404);
+      const dentro = (await c.query<{ n: number }>(
+        "SELECT COALESCE(SUM(CASE sentido WHEN 'ENTRA' THEN cantidad ELSE -cantidad END), 0)::int AS n FROM disco_ingresos WHERE evento_id = $1", [id])).rows[0].n;
+      if (b.sentido === "SALE" && b.cantidad > dentro) throw new ErrorNegocio(`Solo hay ${dentro} ${dentro === 1 ? "persona" : "personas"} adentro`);
+      if (b.sentido === "ENTRA" && e.aforo > 0 && dentro + b.cantidad > e.aforo && !b.forzar) throw new ErrorNegocio(`AFORO: con ${b.cantidad} más se pasa del aforo de ${e.aforo} (hay ${dentro} adentro)`, 409);
+      await c.query("INSERT INTO disco_ingresos (id, evento_id, tipo_entrada_id, sentido, cantidad, por_cobrar_id, usuario_id) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        [uuidv7(), id, b.sentido === "ENTRA" ? b.tipoEntradaId ?? null : null, b.sentido, b.cantidad, b.porCobrarId ?? null, usuarioDe(req)]);
+    });
+    rep.code(201);
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------------------------------------------ Botellas guardadas
+  const SQL_BOTELLA = `
+    SELECT b.id, b.numero::text, b.cliente_nombre AS cliente, b.telefono, b.botella, b.nivel, b.mesa, b.guardada_en AS "guardadaEn", b.vence_el::text AS "venceEl",
+           b.estado, b.notas, b.sucursal_id AS "sucursalId", (b.estado = 'GUARDADA' AND b.vence_el < (now() AT TIME ZONE 'America/Santo_Domingo')::date) AS vencida
+      FROM disco_botellas b JOIN sucursales s ON s.id = b.sucursal_id`;
+  app.get("/central/nocturno/botellas", async (req) => {
+    const { estado, sucursalId, buscar } = z.object({ estado: z.enum(["GUARDADA", "TODAS"]).default("GUARDADA"), sucursalId: uuid.optional(), buscar: z.string().trim().max(40).optional() }).parse(req.query);
+    return (await pool.query(
+      `${SQL_BOTELLA} WHERE s.empresa_id = $1 AND ($2::uuid[] IS NULL OR s.id = ANY($2::uuid[])) AND ($3::uuid IS NULL OR s.id = $3)
+         AND ($4 = 'TODAS' OR b.estado = 'GUARDADA')
+         AND ($5::text IS NULL OR b.numero::text = $5 OR b.cliente_nombre ILIKE '%' || $5 || '%' OR b.telefono ILIKE '%' || $5 || '%' OR b.botella ILIKE '%' || $5 || '%')
+        ORDER BY b.vence_el, b.numero LIMIT 300`, [empresaDe(req), sucursalesDe(req), sucursalId ?? null, estado, buscar || null])).rows;
+  });
+  app.post("/central/nocturno/botellas", async (req, rep) => {
+    const b = z.object({
+      clienteNombre: z.string().trim().min(2, "Escriba el nombre del cliente").max(80), telefono: z.string().trim().max(30).nullish(),
+      botella: z.string().trim().min(2, "Escriba qué botella es").max(80), nivel: z.enum(["1/4", "1/2", "3/4"]), mesa: z.string().trim().max(30).nullish(),
+      dias: z.coerce.number().int().min(1).max(365).default(30), notas: z.string().trim().max(300).nullish(), sucursalId: uuid.optional(),
+    }).parse(req.body);
+    const suc = await sucursalValida(req, b.sucursalId);
+    const id = uuidv7();
+    const n = await enTransaccion(async (c) => {
+      await c.query("SELECT pg_advisory_xact_lock(hashtext('disco_botellas:' || $1))", [suc]);
+      return (await c.query<{ numero: string; v: string }>(
+        `INSERT INTO disco_botellas (id, sucursal_id, numero, cliente_nombre, telefono, botella, nivel, mesa, vence_el, notas, creada_por)
+         VALUES ($1,$2,(SELECT COALESCE(MAX(numero),0)+1 FROM disco_botellas WHERE sucursal_id = $2),$3,$4,$5,$6,$7,(now() AT TIME ZONE 'America/Santo_Domingo')::date + $8::int,$9,$10)
+         RETURNING numero::text, vence_el::text AS v`, [id, suc, b.clienteNombre, b.telefono ?? null, b.botella, b.nivel, b.mesa ?? null, b.dias, b.notas ?? null, usuarioDe(req)])).rows[0];
+    });
+    rep.code(201);
+    return { id, numero: n.numero, venceEl: n.v };
+  });
+  app.post("/central/nocturno/botellas/:id/cerrar", async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const { estado } = z.object({ estado: z.enum(["RETIRADA", "DESCARTADA"]) }).parse(req.body);
+    const r = await pool.query(
+      `UPDATE disco_botellas b SET estado = $3::varchar, cerrada_en = now() FROM sucursales s
+        WHERE b.id = $1 AND s.id = b.sucursal_id AND s.empresa_id = $2 AND ($4::uuid[] IS NULL OR s.id = ANY($4::uuid[])) AND b.estado = 'GUARDADA'`,
+      [id, empresaDe(req), estado, sucursalesDe(req)]);
+    if (!r.rowCount) throw new ErrorNegocio("Esa botella ya no está guardada", 404);
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------------------------------------------ Reservas de mesa
+  const SQL_RESERVA = `
+    SELECT r.id, r.numero::text, r.fecha::text, r.hora, r.mesa, r.nombre, r.telefono, r.personas, r.deposito::text, r.forma_deposito AS "formaDeposito",
+           r.consumo_minimo::text AS "consumoMinimo", r.botella, r.vale_codigo AS "valeCodigo",
+           (SELECT v.saldo::text FROM vales_credito v WHERE v.empresa_id = s.empresa_id AND v.codigo = r.vale_codigo) AS "valeSaldo", r.estado, r.notas, r.sucursal_id AS "sucursalId"
+      FROM disco_reservas r JOIN sucursales s ON s.id = r.sucursal_id`;
+  app.get("/central/nocturno/reservas", async (req) => {
+    const { desde, sucursalId, buscar } = z.object({ desde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), sucursalId: uuid.optional(), buscar: z.string().trim().max(40).optional() }).parse(req.query);
+    return (await pool.query(
+      `${SQL_RESERVA} WHERE s.empresa_id = $1 AND ($2::uuid[] IS NULL OR s.id = ANY($2::uuid[])) AND ($3::uuid IS NULL OR s.id = $3)
+         AND r.fecha >= COALESCE($4::date, (now() AT TIME ZONE 'America/Santo_Domingo')::date)
+         AND ($5::text IS NULL OR r.numero::text = $5 OR r.nombre ILIKE '%' || $5 || '%' OR r.telefono ILIKE '%' || $5 || '%' OR r.mesa ILIKE '%' || $5 || '%')
+        ORDER BY r.fecha, r.hora NULLS LAST, r.numero LIMIT 300`, [empresaDe(req), sucursalesDe(req), sucursalId ?? null, desde ?? null, buscar || null])).rows;
+  });
+  app.post("/central/nocturno/reservas", async (req, rep) => {
+    const b = z.object({
+      fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), hora: z.string().regex(/^\d{2}:\d{2}$/).nullish(), mesa: z.string().trim().max(30).nullish(),
+      nombre: z.string().trim().min(2, "Escriba el nombre de quien reserva").max(80), telefono: z.string().trim().max(30).nullish(), personas: z.coerce.number().int().min(1).max(200).default(2),
+      deposito: z.string().regex(/^\d+(\.\d{1,2})?$/).default("0"), formaDeposito: z.enum(FORMAS).nullish(), consumoMinimo: z.string().regex(/^\d+(\.\d{1,2})?$/).nullish(),
+      botella: z.string().trim().max(120).nullish(), notas: z.string().trim().max(300).nullish(), sucursalId: uuid.optional(),
+    }).parse(req.body);
+    if (Number(b.deposito) > 0 && !b.formaDeposito) throw new ErrorNegocio("Indique con qué se pagó el depósito");
+    const suc = await sucursalValida(req, b.sucursalId);
+    const id = uuidv7();
+    const numero = await enTransaccion(async (c) => {
+      await c.query("SELECT pg_advisory_xact_lock(hashtext('disco_reservas:' || $1))", [suc]);
+      // El depósito se entrega como vale de crédito: al cobrar la mesa, el cajero lo usa como forma de pago. Vale hasta 7 días después de la fecha reservada.
+      const deposito = new Decimal(b.deposito);
+      const vale = deposito.gt(0)
+        ? await emitirVale(c, { empresaId: empresaDe(req), sucursalId: suc, monto: deposito, ventaOrigenId: null, notaCreditoId: null, clienteId: null,
+            venceEn: (await c.query<{ d: string }>("SELECT ($1::date + 7)::text AS d", [b.fecha])).rows[0].d })
+        : null;
+      const n = (await c.query<{ numero: string }>(
+        `INSERT INTO disco_reservas (id, sucursal_id, numero, fecha, hora, mesa, nombre, telefono, personas, deposito, forma_deposito, consumo_minimo, botella, notas, creada_por, vale_codigo)
+         VALUES ($1,$2,(SELECT COALESCE(MAX(numero),0)+1 FROM disco_reservas WHERE sucursal_id = $2),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING numero::text`,
+        [id, suc, b.fecha, b.hora ?? null, b.mesa ?? null, b.nombre, b.telefono ?? null, b.personas, b.deposito, deposito.gt(0) ? b.formaDeposito : null, b.consumoMinimo ?? null, b.botella ?? null, b.notas ?? null, usuarioDe(req), vale?.codigo ?? null])).rows[0].numero;
+      return { n, vale: vale?.codigo ?? null };
+    });
+    rep.code(201);
+    return { id, numero: numero.n, valeCodigo: numero.vale };
+  });
+  app.post("/central/nocturno/reservas/:id/estado", async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const { estado } = z.object({ estado: z.enum(["LLEGO", "NO_LLEGO", "CANCELADA"]) }).parse(req.body);
+    const r = await pool.query(
+      `UPDATE disco_reservas r SET estado = $3::varchar FROM sucursales s
+        WHERE r.id = $1 AND s.id = r.sucursal_id AND s.empresa_id = $2 AND ($4::uuid[] IS NULL OR s.id = ANY($4::uuid[])) AND r.estado = 'PENDIENTE'`,
+      [id, empresaDe(req), estado, sucursalesDe(req)]);
+    if (!r.rowCount) throw new ErrorNegocio("Esa reserva ya no está pendiente", 404);
+    return { ok: true };
+  });
+}

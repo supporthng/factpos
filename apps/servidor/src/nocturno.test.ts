@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+
+const leer = (r: string) => readFileSync(new URL(r, import.meta.url), "utf8");
+
+describe("módulo de discoteca (NOCTURNO)", () => {
+  const rutas = leer("./rutas/central-nocturno.ts");
+
+  it("sin el módulo encendido no responde, y pide su propio permiso", () => {
+    expect(rutas).toContain('tieneModulo("NOCTURNO", r.t, r.m)');
+    expect(rutas).toContain('req.url.startsWith("/central/nocturno")');
+    expect(leer("./sesion.ts")).toContain('admin.nocturno');
+    expect(leer("./aplicacion.ts")).toContain("rutasNocturno");
+  });
+  it("la migración crea las tablas nuevas y suma el módulo sin quitar los anteriores", () => {
+    const m = leer("../../../db/migrations/0197_modulo_nocturno.sql");
+    for (const t of ["disco_eventos", "disco_tipos_entrada", "disco_ingresos", "disco_botellas", "disco_reservas"]) expect(m).toContain(`CREATE TABLE ${t}`);
+    expect(m).toContain("'LAVANDERIA', 'NOCTURNO'");
+    expect(m).toContain("disco_eventos_uno_abierto");   // una sola noche abierta por sucursal
+    expect(m).toContain("fn_inmutable");                // la puerta no se edita ni se borra
+  });
+  it("la puerta cuida el aforo y no deja salir a más gente de la que hay", () => {
+    expect(rutas).toContain("AFORO:");
+    expect(rutas).toContain("Solo hay ${dentro}");
+  });
+  it("la pantalla solo aparece con el módulo y manda el cobro de la entrada a una caja", () => {
+    expect(leer("../../admin/src/App.tsx")).toContain('s.id !== "nocturno" || !!modulos?.includes("NOCTURNO")');
+    const p = leer("../../admin/src/paginas/Nocturno.tsx");
+    expect(p).toContain("/central/por-cobrar");
+    expect(p).toContain('origen: "NOCTURNO"');
+  });
+
+  it("el depósito de la reserva se entrega como vale de crédito y la caja lo acepta", () => {
+    expect(leer("../../../db/migrations/0198_nocturno_deposito_vale.sql")).toContain("vale_codigo");
+    expect(leer("./rutas/central-nocturno.ts")).toContain("emitirVale(c,");
+    expect(leer("./vales-credito.ts")).toContain('tieneModulo("NOCTURNO", r.t, r.m)');
+    expect(leer("../../terminal/src/Venta.tsx")).toContain('tieneModulo("NOCTURNO", config.tipoNegocio, config.modulosExtra)');
+  });
+});

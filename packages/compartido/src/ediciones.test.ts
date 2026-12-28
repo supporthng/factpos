@@ -71,4 +71,11 @@ describe("ediciones", () => {
     expect(nombreEdicion("LAVANDERIA")).toBe("FactPOS Lavandería");
     expect(edicionPorId("LAVANDERIA")?.modulos).not.toContain("LAVADO");
   });
+
+  it("discoteca es una edición de mesas con su módulo NOCTURNO, aparte de bar y restaurante", () => {
+    expect(edicionPorId("DISCOTECA")?.tipoNegocio).toBe("DISCOTECA");
+    expect(edicionPorId("DISCOTECA")?.modulos).toEqual(["NOCTURNO"]);
+    expect(nombreEdicion("DISCOTECA")).toBe("FactPOS Discoteca");
+    expect(edicionPorId("BAR_RESTAURANTE")?.modulos ?? []).not.toContain("NOCTURNO");
+  });
 });
