@@ -14,7 +14,7 @@ interface Noche {
   entraron: number; salieron: number; porTipo: { tipoEntradaId: string | null; nombre: string; cantidad: number; cobra: boolean }[];
 }
 interface Botella { id: string; numero: string; cliente: string; telefono: string | null; botella: string; nivel: string; mesa: string | null; venceEl: string; estado: string; notas: string | null; vencida: boolean }
-interface Reserva { id: string; numero: string; fecha: string; hora: string | null; mesa: string | null; nombre: string; telefono: string | null; personas: number; deposito: string; formaDeposito: string | null; consumoMinimo: string | null; botella: string | null; estado: string; notas: string | null }
+interface Reserva { id: string; numero: string; fecha: string; hora: string | null; mesa: string | null; nombre: string; telefono: string | null; personas: number; deposito: string; formaDeposito: string | null; consumoMinimo: string | null; botella: string | null; valeCodigo: string | null; valeSaldo: string | null; estado: string; notas: string | null }
 
 const num = (v: string) => Number(v.replace(/[^\d.]/g, "")) || 0;
 const fechaCorta = (iso: string) => { const [a, m, d] = iso.split("-"); return `${d}/${m}/${a}`; };
@@ -266,10 +266,10 @@ function Reservas({ aviso }: { aviso: Aviso_ }) {
     setGuardando(true);
     try {
       const dep = num(f.deposito);
-      const r = await api<{ numero: string }>("/central/nocturno/reservas", { metodo: "POST", cuerpo: {
+      const r = await api<{ numero: string; valeCodigo: string | null }>("/central/nocturno/reservas", { metodo: "POST", cuerpo: {
         fecha: f.fecha, hora: f.hora || null, mesa: f.mesa.trim() || null, nombre: f.nombre.trim(), telefono: f.telefono.trim() || null, personas: Math.max(1, Math.round(num(f.personas))),
         deposito: dep.toFixed(2), ...(dep > 0 ? { formaDeposito: f.forma } : {}), ...(num(f.minimo) > 0 ? { consumoMinimo: num(f.minimo).toFixed(2) } : {}), botella: f.botella.trim() || null, notas: f.notas.trim() || null } });
-      aviso(`Reserva #${r.numero} guardada.`); setNueva(false); setF(vacio); void lista.recargar();
+      aviso(`Reserva #${r.numero} guardada.${r.valeCodigo ? ` Código del depósito: ${r.valeCodigo}` : ""}`); setNueva(false); setF(vacio); void lista.recargar();
     } catch (e) { aviso((e as Error).message, "error"); }
     setGuardando(false);
   };
@@ -301,7 +301,7 @@ function Reservas({ aviso }: { aviso: Aviso_ }) {
             <label className="campo"><span>Botella o paquete pedido</span><input value={f.botella} maxLength={120} onChange={(e) => setF({ ...f, botella: e.target.value })} /></label>
           </div>
           <label className="campo"><span>Notas (cumpleaños, torta, quién la recibe…)</span><input value={f.notas} maxLength={300} onChange={(e) => setF({ ...f, notas: e.target.value })} /></label>
-          <p className="suave pequeno" style={{ margin: "0 0 8px" }}>El depósito queda anotado en la reserva, pero el sistema todavía no lo descuenta solo: al cobrar la mesa, el cajero lo resta a mano.</p>
+          <p className="suave pequeno" style={{ margin: "0 0 8px" }}>Con depósito, la reserva genera un código de vale (VAL-…): se lo da al cliente, y al cobrar la mesa el cajero lo escribe como forma de pago. Vale hasta 7 días después de la fecha.</p>
           <div className="fila-acciones">
             <button className="boton primario" disabled={guardando || f.nombre.trim().length < 2} onClick={() => void guardar()}>{guardando ? "Guardando…" : "Guardar reserva"}</button>
             <button className="boton" onClick={() => setNueva(false)}>Cancelar</button>
@@ -316,6 +316,7 @@ function Reservas({ aviso }: { aviso: Aviso_ }) {
             <div>{r.mesa ? `Mesa ${r.mesa} · ` : ""}{r.personas} {r.personas === 1 ? "persona" : "personas"} · <b>{ETQ[r.estado]}</b></div>
             {r.botella && <div className="pequeno">Botella: {r.botella}</div>}
             {Number(r.deposito) > 0 && <div className="pequeno">Depósito: <b>{dinero(r.deposito)}</b> ({r.formaDeposito?.toLowerCase()})</div>}
+            {r.valeCodigo && <div className="pequeno">Código del depósito: <b style={{ letterSpacing: 1 }}>{r.valeCodigo}</b> · {Number(r.valeSaldo ?? 0) < Number(r.deposito) ? <span>ya usado, queda {dinero(r.valeSaldo ?? 0)}</span> : "sin usar"}</div>}
             {r.consumoMinimo && <div className="pequeno">Consumo mínimo: <b>{dinero(r.consumoMinimo)}</b></div>}
             {r.notas && <div className="suave pequeno">{r.notas}</div>}
             {r.estado === "PENDIENTE" && (
@@ -324,7 +325,7 @@ function Reservas({ aviso }: { aviso: Aviso_ }) {
                 <button className="boton" onClick={() => void estado(r, "NO_LLEGO")}>No llegó</button>
                 {r.telefono && <a className="boton" style={{ textDecoration: "none", color: "inherit" }} target="_blank" rel="noreferrer"
                   href={whatsapp(r.telefono, `Hola ${r.nombre.split(" ")[0]}, confirmamos su reserva${r.mesa ? ` de la mesa ${r.mesa}` : ""} para el ${fechaCorta(r.fecha)}${r.hora ? ` a las ${r.hora}` : ""}. ¡Lo esperamos!`)}>Confirmar por WhatsApp</a>}
-                <button className="boton" onClick={() => confirm(`¿Cancelar la reserva #${r.numero}?${Number(r.deposito) > 0 ? " Recuerde resolver la devolución del depósito." : ""}`) && void estado(r, "CANCELADA")}>Cancelar</button>
+                <button className="boton" onClick={() => confirm(`¿Cancelar la reserva #${r.numero}?${Number(r.deposito) > 0 ? " El vale del depósito sigue valiendo hasta su fecha; si hay que devolver el dinero, resuélvalo con el administrador." : ""}`) && void estado(r, "CANCELADA")}>Cancelar</button>
               </div>
             )}
           </div>

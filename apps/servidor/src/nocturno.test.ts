@@ -29,4 +29,11 @@ describe("módulo de discoteca (NOCTURNO)", () => {
     expect(p).toContain("/central/por-cobrar");
     expect(p).toContain('origen: "NOCTURNO"');
   });
+
+  it("el depósito de la reserva se entrega como vale de crédito y la caja lo acepta", () => {
+    expect(leer("../../../db/migrations/0198_nocturno_deposito_vale.sql")).toContain("vale_codigo");
+    expect(leer("./rutas/central-nocturno.ts")).toContain("emitirVale(c,");
+    expect(leer("./vales-credito.ts")).toContain('tieneModulo("NOCTURNO", r.t, r.m)');
+    expect(leer("../../terminal/src/Venta.tsx")).toContain('tieneModulo("NOCTURNO", config.tipoNegocio, config.modulosExtra)');
+  });
 });

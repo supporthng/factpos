@@ -3,6 +3,8 @@ import { z } from "zod";
 import { uuidv7, tieneModulo } from "@factpos/compartido";
 import { pool, enTransaccion, ErrorNegocio } from "../db.js";
 import { sucursalesDe } from "../sesion.js";
+import { emitirVale } from "../vales-credito.js";
+import { Decimal } from "decimal.js";
 
 /**
  * Discoteca y bar nocturno (módulo NOCTURNO): la noche (evento con aforo), la puerta (entradas que cobran o son cortesía, y salidas),
@@ -182,7 +184,8 @@ export async function rutasNocturno(app: FastifyInstance) {
   // ------------------------------------------------------------------------------------------------ Reservas de mesa
   const SQL_RESERVA = `
     SELECT r.id, r.numero::text, r.fecha::text, r.hora, r.mesa, r.nombre, r.telefono, r.personas, r.deposito::text, r.forma_deposito AS "formaDeposito",
-           r.consumo_minimo::text AS "consumoMinimo", r.botella, r.estado, r.notas, r.sucursal_id AS "sucursalId"
+           r.consumo_minimo::text AS "consumoMinimo", r.botella, r.vale_codigo AS "valeCodigo",
+           (SELECT v.saldo::text FROM vales_credito v WHERE v.empresa_id = s.empresa_id AND v.codigo = r.vale_codigo) AS "valeSaldo", r.estado, r.notas, r.sucursal_id AS "sucursalId"
       FROM disco_reservas r JOIN sucursales s ON s.id = r.sucursal_id`;
   app.get("/central/nocturno/reservas", async (req) => {
     const { desde, sucursalId, buscar } = z.object({ desde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), sucursalId: uuid.optional(), buscar: z.string().trim().max(40).optional() }).parse(req.query);
@@ -204,13 +207,20 @@ export async function rutasNocturno(app: FastifyInstance) {
     const id = uuidv7();
     const numero = await enTransaccion(async (c) => {
       await c.query("SELECT pg_advisory_xact_lock(hashtext('disco_reservas:' || $1))", [suc]);
-      return (await c.query<{ numero: string }>(
-        `INSERT INTO disco_reservas (id, sucursal_id, numero, fecha, hora, mesa, nombre, telefono, personas, deposito, forma_deposito, consumo_minimo, botella, notas, creada_por)
-         VALUES ($1,$2,(SELECT COALESCE(MAX(numero),0)+1 FROM disco_reservas WHERE sucursal_id = $2),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING numero::text`,
-        [id, suc, b.fecha, b.hora ?? null, b.mesa ?? null, b.nombre, b.telefono ?? null, b.personas, b.deposito, Number(b.deposito) > 0 ? b.formaDeposito : null, b.consumoMinimo ?? null, b.botella ?? null, b.notas ?? null, usuarioDe(req)])).rows[0].numero;
+      // El depósito se entrega como vale de crédito: al cobrar la mesa, el cajero lo usa como forma de pago. Vale hasta 7 días después de la fecha reservada.
+      const deposito = new Decimal(b.deposito);
+      const vale = deposito.gt(0)
+        ? await emitirVale(c, { empresaId: empresaDe(req), sucursalId: suc, monto: deposito, ventaOrigenId: null, notaCreditoId: null, clienteId: null,
+            venceEn: (await c.query<{ d: string }>("SELECT ($1::date + 7)::text AS d", [b.fecha])).rows[0].d })
+        : null;
+      const n = (await c.query<{ numero: string }>(
+        `INSERT INTO disco_reservas (id, sucursal_id, numero, fecha, hora, mesa, nombre, telefono, personas, deposito, forma_deposito, consumo_minimo, botella, notas, creada_por, vale_codigo)
+         VALUES ($1,$2,(SELECT COALESCE(MAX(numero),0)+1 FROM disco_reservas WHERE sucursal_id = $2),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING numero::text`,
+        [id, suc, b.fecha, b.hora ?? null, b.mesa ?? null, b.nombre, b.telefono ?? null, b.personas, b.deposito, deposito.gt(0) ? b.formaDeposito : null, b.consumoMinimo ?? null, b.botella ?? null, b.notas ?? null, usuarioDe(req), vale?.codigo ?? null])).rows[0].numero;
+      return { n, vale: vale?.codigo ?? null };
     });
     rep.code(201);
-    return { id, numero };
+    return { id, numero: numero.n, valeCodigo: numero.vale };
   });
   app.post("/central/nocturno/reservas/:id/estado", async (req) => {
     const { id } = z.object({ id: uuid }).parse(req.params);

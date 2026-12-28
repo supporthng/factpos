@@ -19,7 +19,7 @@ const hoyRD = () => new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10)
 
 export async function empresaUsaVales(c: PoolClient, empresaId: string): Promise<boolean> {
   const r = (await c.query<{ t: string; m: string[] }>("SELECT tipo_negocio AS t, modulos_extra AS m FROM empresas WHERE id = $1", [empresaId])).rows[0];
-  return !!r && tieneModulo("BOUTIQUE", r.t, r.m);
+  return !!r && (tieneModulo("BOUTIQUE", r.t, r.m) || tieneModulo("NOCTURNO", r.t, r.m)); // boutique: devoluciones; discoteca: depósito de reservas
 }
 
 export async function plazoVale(c: PoolClient, empresaId: string): Promise<number> {
@@ -28,16 +28,16 @@ export async function plazoVale(c: PoolClient, empresaId: string): Promise<numbe
 
 export type Vale = { id: string; codigo: string; monto: string; saldo: string; venceEn: string };
 
-export async function emitirVale(c: PoolClient, a: { empresaId: string; sucursalId: string; monto: Decimal; ventaOrigenId: string; notaCreditoId: string; clienteId: string | null }): Promise<Vale> {
+export async function emitirVale(c: PoolClient, a: { empresaId: string; sucursalId: string; monto: Decimal; ventaOrigenId: string | null; notaCreditoId: string | null; clienteId: string | null; venceEn?: string }): Promise<Vale> {
   const dias = await plazoVale(c, a.empresaId);
   for (let intento = 0; intento < 5; intento++) {
     const codigo = codigoNuevo();
     const id = uuidv7();
     const r = await c.query<{ vence: string }>(
       `INSERT INTO vales_credito (id, empresa_id, sucursal_id, codigo, monto, saldo, venta_origen_id, nota_credito_id, cliente_id, vence_en)
-       VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8, ($9::date + $10::int))
+       VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8, COALESCE($11::date, $9::date + $10::int))
        ON CONFLICT (empresa_id, codigo) DO NOTHING RETURNING vence_en::text AS vence`,
-      [id, a.empresaId, a.sucursalId, codigo, a.monto.toFixed(2), a.ventaOrigenId, a.notaCreditoId, a.clienteId, hoyRD(), dias]);
+      [id, a.empresaId, a.sucursalId, codigo, a.monto.toFixed(2), a.ventaOrigenId, a.notaCreditoId, a.clienteId, hoyRD(), dias, a.venceEn ?? null]);
     if (r.rowCount) { await encolarFilas(c, "vales_credito", [id]); return { id, codigo, monto: a.monto.toFixed(2), saldo: a.monto.toFixed(2), venceEn: r.rows[0].vence }; }
   }
   throw new ErrorNegocio("No se pudo generar el código del vale; intente de nuevo", 500);
