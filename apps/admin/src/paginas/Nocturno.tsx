@@ -682,10 +682,10 @@ function EntradasQR({ aviso }: { aviso: Aviso_ }) {
     }
     campo.current?.focus();
   };
-  const anular = async (t: TicketQR) => {
-    const motivo = window.prompt(`Motivo para anular la entrada ${t.codigo}:`);
-    if (!motivo) return;
-    try { await api(`/central/nocturno/tickets/${t.id}/anular`, { metodo: "POST", cuerpo: { motivo } }); void lista.recargar(); }
+  const [anulando, setAnulando] = useState<{ id: string; motivo: string } | null>(null);
+  const anular = async () => {
+    if (!anulando) return;
+    try { await api(`/central/nocturno/tickets/${anulando.id}/anular`, { metodo: "POST", cuerpo: { motivo: anulando.motivo } }); setAnulando(null); void lista.recargar(); }
     catch (e) { aviso((e as Error).message, "error"); }
   };
   const datos = lista.datos ?? [];
@@ -734,9 +734,16 @@ function EntradasQR({ aviso }: { aviso: Aviso_ }) {
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b style={{ letterSpacing: 1 }}>{t.codigo}</b><span className="suave pequeno">{ESTADO_QR[t.estado]}</span></div>
             <div className="pequeno">{t.tipo ?? CLASE_QR[t.clase]}{t.nombre ? ` · ${t.nombre}` : ""} · {fechaCorta(t.fecha)}</div>
             {t.anuladoMotivo && <div className="suave pequeno">Anulada: {t.anuladoMotivo}</div>}
+            {anulando?.id === t.id && (
+              <div className="fila-acciones" style={{ marginTop: 6 }}>
+                <input autoFocus style={{ flex: 1 }} maxLength={200} placeholder="Motivo de la anulación" value={anulando.motivo} onChange={(e) => setAnulando({ ...anulando, motivo: e.target.value })} />
+                <button className="boton chico primario" disabled={anulando.motivo.trim().length < 3} onClick={() => void anular()}>Confirmar</button>
+                <button className="boton chico" onClick={() => setAnulando(null)}>No</button>
+              </div>
+            )}
             <div className="fila-acciones" style={{ marginTop: 6 }}>
               <button className="boton chico" onClick={() => void imprimirEntradasQR([{ codigo: t.codigo, nombre: t.nombre, clase: t.clase, tipo: t.tipo }], t.fecha, noche.datos?.nombre ?? "Entrada")}>Reimprimir</button>
-              {t.estado === "EMITIDO" && <button className="boton chico" onClick={() => void anular(t)}>Anular</button>}
+              {t.estado === "EMITIDO" && <button className="boton chico" onClick={() => setAnulando({ id: t.id, motivo: "" })}>Anular</button>}
             </div>
           </div>
         ))}
