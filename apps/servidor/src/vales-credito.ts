@@ -68,6 +68,16 @@ export async function consultarVale(c: PoolClient, empresaId: string, codigo: st
   return { id: v.id, codigo: v.codigo, monto: v.monto, saldo: v.saldo, venceEn: v.vence, vigente };
 }
 
+/** Suma dinero a un vale ya emitido (pulsera de consumo recargable) y le renueva el vencimiento. */
+export async function recargarVale(c: PoolClient, a: { empresaId: string; codigo: string; monto: Decimal; venceEn: string }): Promise<Vale> {
+  const v = (await c.query<{ id: string; codigo: string; monto: string; saldo: string; vence: string }>(
+    `UPDATE vales_credito SET monto = monto + $3, saldo = saldo + $3, vence_en = GREATEST(vence_en, $4::date)
+      WHERE empresa_id = $1 AND codigo = $2 RETURNING id, codigo, monto::text, saldo::text, vence_en::text AS vence`,
+    [a.empresaId, a.codigo.toUpperCase(), a.monto.toFixed(2), a.venceEn])).rows[0];
+  if (!v) throw new ErrorNegocio(`El vale ${a.codigo.toUpperCase()} no existe`, 404);
+  return { id: v.id, codigo: v.codigo, monto: v.monto, saldo: v.saldo, venceEn: v.vence };
+}
+
 /** La venta no se pudo completar: el uso se reversa (se anota un uso negativo; nada se borra) y el saldo vuelve al vale. */
 export async function reversarUsoVale(c: PoolClient, a: { empresaId: string; codigo: string; ventaId: string; sucursalId: string }): Promise<void> {
   const v = (await c.query<{ id: string }>("SELECT id FROM vales_credito WHERE empresa_id = $1 AND codigo = $2 FOR UPDATE", [a.empresaId, a.codigo.toUpperCase()])).rows[0];
@@ -102,6 +112,10 @@ export async function consultarValeRed(c: PoolClient, a: { empresaId: string; su
 export async function aplicarValeRed(c: PoolClient, a: { empresaId: string; codigo: string; monto: Decimal; ventaId: string; sucursalId: string }) {
   if (!syncActiva()) return aplicarVale(c, a);
   return enCentral<Vale>("/central/sync/vales/usar", { method: "POST", body: JSON.stringify({ sucursalId: a.sucursalId, codigo: a.codigo, monto: a.monto.toFixed(2), ventaId: a.ventaId }) });
+}
+export async function recargarValeRed(c: PoolClient, a: { empresaId: string; sucursalId: string; codigo: string; monto: Decimal; venceEn: string }) {
+  if (!syncActiva()) return recargarVale(c, a);
+  return enCentral<Vale>("/central/sync/vales/recargar", { method: "POST", body: JSON.stringify({ sucursalId: a.sucursalId, codigo: a.codigo, monto: a.monto.toFixed(2), venceEn: a.venceEn }) });
 }
 export async function reversarUsoValeRed(c: PoolClient, a: { empresaId: string; codigo: string; ventaId: string; sucursalId: string }) {
   if (!syncActiva()) return reversarUsoVale(c, a);

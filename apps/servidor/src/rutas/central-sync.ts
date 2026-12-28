@@ -11,7 +11,7 @@ import { soloEnLaNube } from "../solo-en-la-nube.js";
 import { avisarPendientes, canales, cerrarSinComunicacion } from "../incidentes.js";
 import { z } from "zod";
 import { Decimal } from "decimal.js";
-import { aplicarVale, consultarVale, esCodigoVale, reversarUsoVale } from "../vales-credito.js";
+import { aplicarVale, consultarVale, empresaUsaVales, esCodigoVale, recargarVale, reversarUsoVale } from "../vales-credito.js";
 import { pool, enTransaccion, ErrorNegocio } from "../db.js";
 import { aplicarFilas, aplicarKardex, conPuntoDeGuardado, modoSincronizacion } from "../sync/aplicar.js";
 
@@ -223,6 +223,17 @@ export async function rutasCentralSync(app: FastifyInstance) {
       if (!esCodigoVale(codigo)) throw new ErrorNegocio("Ese no es un código de vale", 400);
       return await consultarVale(c, e, codigo);
     } finally { c.release(); }
+  });
+  app.post("/central/sync/vales/recargar", async (req) => {
+    const b = z.object({ sucursalId: uuid, codigo: z.string().trim().min(4).max(20), monto: z.string().regex(/^\d+(\.\d{1,2})?$/), venceEn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(req.body);
+    await verificarConexion(req, b.sucursalId);
+    return enTransaccion(async (c) => {
+      const e = await empresaDeSucursal(b.sucursalId);
+      if (!e) throw new ErrorNegocio("Sucursal desconocida", 404);
+      if (!esCodigoVale(b.codigo)) throw new ErrorNegocio("Ese no es un código de vale", 400);
+      if (!(await empresaUsaVales(c, e))) throw new ErrorNegocio("Esta empresa no usa vales", 409);
+      return recargarVale(c, { empresaId: e, codigo: b.codigo, monto: new Decimal(b.monto), venceEn: b.venceEn });
+    });
   });
   app.post("/central/sync/vales/usar", async (req) => {
     const b = z.object({ sucursalId: uuid, codigo: z.string().trim().min(4).max(20), monto: z.string().regex(/^\d+(\.\d{1,2})?$/), ventaId: uuid }).parse(req.body);

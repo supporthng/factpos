@@ -27,7 +27,7 @@ export const CATEGORIAS_GASTO = ["Transporte", "Hielo y agua", "Limpieza", "Comi
 
 const sesionCaja = (req: FastifyRequest) => (req as FastifyRequest & { sesionCaja: SesionCaja }).sesionCaja;
 
-async function turnoAbierto(c: { query: typeof pool.query }, cajaId: string, bloquear = false) {
+export async function turnoAbierto(c: { query: typeof pool.query }, cajaId: string, bloquear = false) {
   const t = await c.query<{ id: string }>(`SELECT id FROM turnos WHERE caja_id = $1 AND estado = 'ABIERTO' ${bloquear ? "FOR UPDATE" : ""}`, [cajaId]);
   if (!t.rowCount) throw new ErrorNegocio("La caja no tiene un turno abierto", 409);
   return t.rows[0].id;
