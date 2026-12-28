@@ -30,7 +30,7 @@ const whatsapp = (tel: string, texto: string) => {
 };
 
 export function Nocturno() {
-  const [pestana, setPestana] = useState<"puerta" | "pulseras" | "botellas" | "reservas" | "promotores" | "comisiones" | "entradas" | "qr" | "ml">("puerta");
+  const [pestana, setPestana] = useState<"puerta" | "pulseras" | "botellas" | "reservas" | "promotores" | "comisiones" | "entradas" | "qr" | "ml" | "resumen">("puerta");
   const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" } | null>(null);
   const aviso: Aviso_ = (t, tipo = "ok") => setMsg({ t, tipo });
   return (
@@ -38,10 +38,11 @@ export function Nocturno() {
       <Encabezado titulo="Discoteca" descripcion="Abra la noche, cuente la puerta con su aforo, guarde las botellas que sobran y reciba reservas de mesa con depósito." />
       {msg && <Aviso texto={msg.t} tipo={msg.tipo} />}
       <div className="fila-acciones" style={{ marginBottom: 10 }}>
-        {([["puerta", "Puerta"], ["pulseras", "Pulseras"], ["botellas", "Botellas guardadas"], ["ml", "Tragos (ml)"], ["reservas", "Reservas"], ["qr", "Entradas QR"], ["promotores", "Promotores"], ["comisiones", "Meseros"], ["entradas", "Tipos de entrada"]] as const).map(([id, t]) =>
+        {([["puerta", "Puerta"], ["resumen", "Resumen"], ["pulseras", "Pulseras"], ["botellas", "Botellas guardadas"], ["ml", "Tragos (ml)"], ["reservas", "Reservas"], ["qr", "Entradas QR"], ["promotores", "Promotores"], ["comisiones", "Meseros"], ["entradas", "Tipos de entrada"]] as const).map(([id, t]) =>
           <button key={id} className={"boton" + (pestana === id ? " primario" : "")} onClick={() => { setPestana(id); setMsg(null); }}>{t}</button>)}
       </div>
       {pestana === "puerta" && <Puerta aviso={aviso} />}
+      {pestana === "resumen" && <ResumenNoche />}
       {pestana === "pulseras" && <Pulseras aviso={aviso} />}
       {pestana === "qr" && <EntradasQR aviso={aviso} />}
       {pestana === "promotores" && <Promotores aviso={aviso} />}
@@ -843,6 +844,50 @@ function TragosMl({ aviso }: { aviso: Aviso_ }) {
         </div>
         <p className="suave pequeno">Diferencia negativa = falta licor (derrame, cortesía sin registrar o pérdida). Solo cuenta lo vendido en cuentas de mesa; las botellas completas que se venden cerradas no entran aquí.</p>
       </>}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------------------------ Resumen de la noche
+interface FilaRes { nombre: string; importe: string; cantidad: string; cuentas: number; margen: string | null }
+function ResumenNoche() {
+  const r = useDatos<{ noche: { id: string; nombre: string; estado: string; aforo: number } | null; puerta: { entraron: number; salieron: number; adentro: number };
+    consumo: { total: string; cuentas: number; ticketPromedio: string; costo: string; margenPct: string | null; porPersona: string | null }; cuentasAbiertas: { n: number; pendiente: string };
+    porHora: FilaRes[]; porMesa: FilaRes[]; porMesero: FilaRes[]; porProducto: FilaRes[] }>("/central/nocturno/resumen");
+  const d = r.datos;
+  if (!d) return <p className="suave">{r.error || "Cargando…"}</p>;
+  if (!d.noche) return <p className="suave">Todavía no hay una noche registrada. Ábrala en la pestaña Puerta.</p>;
+  const maxHora = Math.max(1, ...d.porHora.map((h) => Number(h.importe)));
+  const hora12 = (h: string) => { const n = Number(h); return `${n % 12 === 0 ? 12 : n % 12} ${n < 12 ? "a. m." : "p. m."}`; };
+  const Cifra = ({ t, v, s }: { t: string; v: string; s?: string }) => <div className="tarjeta" style={{ margin: 0 }}><div className="suave pequeno">{t}</div><div style={{ fontSize: 22, fontWeight: 700 }}>{v}</div>{s && <div className="suave pequeno">{s}</div>}</div>;
+  const Lista = ({ titulo, filas, margen }: { titulo: string; filas: FilaRes[]; margen?: boolean }) => (
+    <div className="tarjeta" style={{ margin: 0 }}><b>{titulo}</b>
+      {!filas.length && <div className="suave pequeno">Sin ventas todavía.</div>}
+      {filas.slice(0, 8).map((f) => <div key={f.nombre} style={{ display: "flex", justifyContent: "space-between", gap: 8 }} className="pequeno"><span>{f.nombre}{margen && f.margen ? <span className="suave"> · margen {f.margen}%</span> : null}</span><b>{dinero(f.importe)}</b></div>)}
+    </div>);
+  return (
+    <>
+      <p className="suave" style={{ marginTop: 0 }}>{d.noche.nombre} · {d.noche.estado === "ABIERTO" ? "abierta" : "cerrada"}. Consumo vendido en mesas, sin propina; lo anulado y lo devuelto no cuenta.</p>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(190px,1fr))", gap: 10, marginBottom: 14 }}>
+        <Cifra t="Adentro ahora" v={String(d.puerta.adentro)} s={`${d.puerta.entraron} entraron${d.noche.aforo ? ` · aforo ${d.noche.aforo}` : ""}`} />
+        <Cifra t="Consumo" v={dinero(d.consumo.total)} s={d.consumo.margenPct ? `margen ${d.consumo.margenPct}%` : undefined} />
+        <Cifra t="Cuentas cobradas" v={String(d.consumo.cuentas)} s={`promedio ${dinero(d.consumo.ticketPromedio)}`} />
+        <Cifra t="Por persona" v={d.consumo.porPersona ? dinero(d.consumo.porPersona) : "—"} s="consumo ÷ entradas" />
+        <Cifra t="Cuentas abiertas" v={String(d.cuentasAbiertas.n)} s={`pendiente ${dinero(d.cuentasAbiertas.pendiente)}`} />
+      </div>
+      <div className="tarjeta" style={{ margin: "0 0 14px" }}>
+        <b>Ventas por hora</b>
+        {!d.porHora.length && <div className="suave pequeno">Sin ventas todavía.</div>}
+        {d.porHora.map((h) => (
+          <div key={h.nombre} style={{ display: "grid", gridTemplateColumns: "70px 1fr 110px", gap: 8, alignItems: "center", margin: "3px 0" }} className="pequeno">
+            <span>{hora12(h.nombre)}</span>
+            <div style={{ background: "var(--borde, #e5e7eb)", borderRadius: 4, height: 10 }}><div style={{ width: `${Math.max(2, (Number(h.importe) / maxHora) * 100)}%`, background: "var(--acento, #0f766e)", height: 10, borderRadius: 4 }} /></div>
+            <b style={{ textAlign: "right" }}>{dinero(h.importe)}</b>
+          </div>))}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))", gap: 10 }}>
+        <Lista titulo="Por mesa" filas={d.porMesa} /><Lista titulo="Por mesero" filas={d.porMesero} /><Lista titulo="Productos más vendidos" filas={d.porProducto} margen />
+      </div>
     </>
   );
 }
