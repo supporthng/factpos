@@ -143,6 +143,14 @@ function ModulosExtra() {
         <p className="suave" style={{ margin: "6px 0 0" }}>Agrega «Entregas» en Ventas. Las cotizaciones y las cuentas por cobrar a contratistas ya están en el sistema.</p>
       </div>
       <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
+        <h3 style={{ marginTop: 0 }}>Discoteca y bar nocturno</h3>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="checkbox" checked={d.extra.includes("NOCTURNO")} onChange={(e) => void cambiar("NOCTURNO", e.target.checked)} />
+          <span>Este negocio es una discoteca o bar nocturno (puerta con aforo y entradas, botellas guardadas y reservas de mesa con depósito)</span>
+        </label>
+        <p className="suave" style={{ margin: "6px 0 0" }}>Agrega la pantalla «Discoteca» en Ventas. Las mesas y cuentas son las del módulo de mesas (restaurante). Después de encenderlo, dé el permiso «Discoteca» a quien la va a usar.</p>
+      </div>
+      <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
         <h3 style={{ marginTop: 0 }}>Lavandería y tintorería</h3>
         <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input type="checkbox" checked={d.extra.includes("LAVANDERIA")} onChange={(e) => void cambiar("LAVANDERIA", e.target.checked)} />

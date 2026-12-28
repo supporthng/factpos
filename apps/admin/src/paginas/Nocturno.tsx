@@ -1,0 +1,396 @@
+import { useState } from "react";
+import { api } from "../api";
+import { Aviso, Encabezado, useCatalogo, useDatos } from "../ui";
+
+/**
+ * Discoteca y bar nocturno (módulo NOCTURNO). La noche se abre y se cierra a mano (cruza la medianoche) y lleva el aforo;
+ * la puerta cuenta entradas y salidas y, si la entrada cobra, manda la venta a una caja. Aparte: botellas guardadas para otra noche
+ * y reservas de mesa con depósito. Las mesas y cuentas son las del módulo de mesas.
+ */
+type Aviso_ = (t: string, tipo?: "ok" | "error") => void;
+interface Tipo { id: string; nombre: string; presentacionId: string | null; activo: boolean; precio: string | null }
+interface Noche {
+  id: string; nombre: string; aforo: number; estado: "ABIERTO" | "CERRADO"; abiertoEn: string; cerradoEn: string | null; sucursalId: string;
+  entraron: number; salieron: number; porTipo: { tipoEntradaId: string | null; nombre: string; cantidad: number; cobra: boolean }[];
+}
+interface Botella { id: string; numero: string; cliente: string; telefono: string | null; botella: string; nivel: string; mesa: string | null; venceEl: string; estado: string; notas: string | null; vencida: boolean }
+interface Reserva { id: string; numero: string; fecha: string; hora: string | null; mesa: string | null; nombre: string; telefono: string | null; personas: number; deposito: string; formaDeposito: string | null; consumoMinimo: string | null; botella: string | null; estado: string; notas: string | null }
+
+const num = (v: string) => Number(v.replace(/[^\d.]/g, "")) || 0;
+const fechaCorta = (iso: string) => { const [a, m, d] = iso.split("-"); return `${d}/${m}/${a}`; };
+const hoyRD = () => new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+const dinero = (v: string | number) => `RD$ ${Number(v).toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit", timeZone: "America/Santo_Domingo" });
+const whatsapp = (tel: string, texto: string) => {
+  const d = tel.replace(/\D/g, "");
+  return `https://wa.me/${d.length === 10 ? `1${d}` : d}?text=${encodeURIComponent(texto)}`;
+};
+
+export function Nocturno() {
+  const [pestana, setPestana] = useState<"puerta" | "botellas" | "reservas" | "entradas">("puerta");
+  const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" } | null>(null);
+  const aviso: Aviso_ = (t, tipo = "ok") => setMsg({ t, tipo });
+  return (
+    <>
+      <Encabezado titulo="Discoteca" descripcion="Abra la noche, cuente la puerta con su aforo, guarde las botellas que sobran y reciba reservas de mesa con depósito." />
+      {msg && <Aviso texto={msg.t} tipo={msg.tipo} />}
+      <div className="fila-acciones" style={{ marginBottom: 10 }}>
+        {([["puerta", "Puerta"], ["botellas", "Botellas guardadas"], ["reservas", "Reservas"], ["entradas", "Tipos de entrada"]] as const).map(([id, t]) =>
+          <button key={id} className={"boton" + (pestana === id ? " primario" : "")} onClick={() => { setPestana(id); setMsg(null); }}>{t}</button>)}
+      </div>
+      {pestana === "puerta" && <Puerta aviso={aviso} />}
+      {pestana === "botellas" && <Botellas aviso={aviso} />}
+      {pestana === "reservas" && <Reservas aviso={aviso} />}
+      {pestana === "entradas" && <Entradas aviso={aviso} />}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------------------------ Puerta
+function Puerta({ aviso }: { aviso: Aviso_ }) {
+  const { sucursales } = useCatalogo();
+  const [sucursalId, setSucursalId] = useState(sucursales[0]?.id ?? "");
+  const q = sucursalId ? `?sucursalId=${sucursalId}` : "";
+  const noche = useDatos<Noche | null>(`/central/nocturno/noche${q}`);
+  const tipos = useDatos<Tipo[]>("/central/nocturno/tipos-entrada");
+  const cajas = useDatos<{ cajaId: string; caja: string; tipo?: string; sucursalId: string }[]>("/central/facturas/cajas-abiertas");
+  const [nombre, setNombre] = useState("");
+  const [aforo, setAforo] = useState("");
+  const [cajaId, setCajaId] = useState("");
+  const [cantidad, setCantidad] = useState("1");
+  const [ocupado, setOcupado] = useState(false);
+  const n = noche.datos;
+  const cajasSuc = (cajas.datos ?? []).filter((c) => c.tipo !== "FACTURACION" && (!sucursalId || c.sucursalId === sucursalId));
+  const caja = cajaId || cajasSuc[0]?.cajaId || "";
+  const cant = Math.max(1, Math.round(num(cantidad)) || 1);
+  const dentro = n ? n.entraron - n.salieron : 0;
+  const recargar = () => { void noche.recargar(); };
+
+  const abrir = async () => {
+    try { await api("/central/nocturno/noche", { metodo: "POST", cuerpo: { nombre: nombre.trim(), aforo: Math.round(num(aforo)), ...(sucursalId ? { sucursalId } : {}) } }); setNombre(""); aviso("Noche abierta."); recargar(); }
+    catch (e) { aviso((e as Error).message, "error"); }
+  };
+  const cerrar = async () => {
+    if (!n || !confirm(`¿Cerrar la noche «${n.nombre}»? Entraron ${n.entraron} personas.`)) return;
+    try { await api(`/central/nocturno/noche/${n.id}/cerrar`, { metodo: "POST", cuerpo: {} }); aviso("Noche cerrada."); recargar(); }
+    catch (e) { aviso((e as Error).message, "error"); }
+  };
+  /** Una entrada: si cobra, primero se manda a la caja; después se anota en la puerta */
+  const entra = async (t: Tipo) => {
+    if (!n || ocupado) return;
+    setOcupado(true);
+    try {
+      let porCobrarId: string | undefined;
+      if (t.presentacionId) {
+        if (!caja) throw new Error("Abra una caja para cobrar las entradas.");
+        const r = await api<{ id: string }>("/central/por-cobrar", { metodo: "POST", cuerpo: { cajaId: caja, items: [{ presentacionId: t.presentacionId, cantidad: String(cant) }], origen: "NOCTURNO", referencia: `Entrada ${t.nombre}` } });
+        porCobrarId = r.id;
+      }
+      const cuerpo = { tipoEntradaId: t.id, cantidad: cant, porCobrarId };
+      try { await api(`/central/nocturno/noche/${n.id}/ingresos`, { metodo: "POST", cuerpo }); }
+      catch (e) {
+        const m = (e as Error).message;
+        if (!m.startsWith("AFORO:") || !confirm(`${m.replace("AFORO: ", "")}\n\n¿Dejar entrar de todos modos?`)) throw e;
+        await api(`/central/nocturno/noche/${n.id}/ingresos`, { metodo: "POST", cuerpo: { ...cuerpo, forzar: true } });
+      }
+      aviso(`${cant} ${t.nombre}${t.presentacionId ? " · enviada a caja para cobrar" : ""}.`); setCantidad("1"); recargar();
+    } catch (e) { aviso((e as Error).message.replace(/^AFORO: /, ""), "error"); }
+    setOcupado(false);
+  };
+  const sale = async () => {
+    if (!n || ocupado) return;
+    setOcupado(true);
+    try { await api(`/central/nocturno/noche/${n.id}/ingresos`, { metodo: "POST", cuerpo: { sentido: "SALE", cantidad: cant } }); setCantidad("1"); recargar(); }
+    catch (e) { aviso((e as Error).message, "error"); }
+    setOcupado(false);
+  };
+
+  const pct = n && n.aforo > 0 ? Math.min(100, Math.round((dentro / n.aforo) * 100)) : 0;
+  return (
+    <>
+      {sucursales.length > 1 && (
+        <label className="campo" style={{ maxWidth: 260 }}><span>Sucursal</span>
+          <select value={sucursalId} onChange={(e) => setSucursalId(e.target.value)}>{sucursales.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}</select></label>
+      )}
+      <Aviso texto={noche.error} />
+      {!n && !noche.cargando && (
+        <div className="panel" style={{ maxWidth: 520 }}>
+          <h3 style={{ marginTop: 0 }}>No hay una noche abierta</h3>
+          <p className="suave pequeno">Abra la noche al empezar y ciérrela cuando termine, aunque pase de la medianoche.</p>
+          <div className="dos-col">
+            <label className="campo"><span>Nombre de la noche</span><input value={nombre} maxLength={80} placeholder="Sábado de reggaetón" onChange={(e) => setNombre(e.target.value)} /></label>
+            <label className="campo"><span>Aforo (0 = sin límite)</span><input className="numero" inputMode="numeric" value={aforo} onChange={(e) => setAforo(e.target.value.replace(/\D/g, ""))} /></label>
+          </div>
+          <button className="boton primario" disabled={nombre.trim().length < 2} onClick={() => void abrir()}>Abrir la noche</button>
+        </div>
+      )}
+      {n && (
+        <>
+          <div className="panel" style={{ marginBottom: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
+              <h3 style={{ margin: 0 }}>{n.nombre} <span className="suave pequeno">· abierta a las {hora(n.abiertoEn)}</span></h3>
+              <button className="boton" onClick={() => void cerrar()}>Cerrar la noche</button>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 8, margin: "10px 0" }}>
+              <div className="tarjeta" style={{ margin: 0 }}><div className="suave pequeno">Adentro ahora</div><div style={{ fontSize: "1.8em", fontWeight: 700 }}>{dentro}{n.aforo > 0 && <span className="suave" style={{ fontSize: ".5em" }}> / {n.aforo}</span>}</div></div>
+              <div className="tarjeta" style={{ margin: 0 }}><div className="suave pequeno">Entraron en total</div><div style={{ fontSize: "1.8em", fontWeight: 700 }}>{n.entraron}</div></div>
+              <div className="tarjeta" style={{ margin: 0 }}><div className="suave pequeno">Salieron</div><div style={{ fontSize: "1.8em", fontWeight: 700 }}>{n.salieron}</div></div>
+            </div>
+            {n.aforo > 0 && (
+              <div title={`${pct}% del aforo`} style={{ background: "var(--borde, #e3e6ea)", borderRadius: 6, height: 10, overflow: "hidden" }}>
+                <div style={{ width: `${pct}%`, height: "100%", background: pct >= 100 ? "#c0392b" : pct >= 85 ? "#e08e0b" : "#1f8a70" }} />
+              </div>
+            )}
+            {n.aforo > 0 && pct >= 100 && <p className="texto-error pequeno" style={{ margin: "6px 0 0" }}>Aforo completo: para dejar entrar a alguien más hay que confirmarlo.</p>}
+          </div>
+          <div className="panel" style={{ marginBottom: 12 }}>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end", marginBottom: 8 }}>
+              <label className="campo" style={{ margin: 0 }}><span>Cuántos</span>
+                <input className="numero" style={{ width: 80 }} inputMode="numeric" value={cantidad} onChange={(e) => setCantidad(e.target.value.replace(/\D/g, ""))} /></label>
+              {cajasSuc.length > 0 && <label className="campo" style={{ margin: 0 }}><span>Cobrar en</span>
+                <select value={caja} onChange={(e) => setCajaId(e.target.value)}>{cajasSuc.map((c) => <option key={c.cajaId} value={c.cajaId}>{c.caja}</option>)}</select></label>}
+              <button className="boton" disabled={ocupado || dentro <= 0} onClick={() => void sale()}>Salen {cant}</button>
+            </div>
+            {!(tipos.datos ?? []).some((t) => t.activo) && <p className="suave pequeno">Todavía no hay tipos de entrada: créelos en «Tipos de entrada».</p>}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(180px,1fr))", gap: 8 }}>
+              {(tipos.datos ?? []).filter((t) => t.activo).map((t) => (
+                <button key={t.id} className="boton primario" style={{ padding: "14px 8px", display: "block" }} disabled={ocupado} onClick={() => void entra(t)}>
+                  <div style={{ fontWeight: 700 }}>{t.nombre}</div>
+                  <div style={{ fontSize: ".85em", opacity: 0.9 }}>{t.presentacionId ? (t.precio ? dinero(t.precio) : "Cobra") : "Sin cobro"}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+          {n.porTipo.length > 0 && (
+            <div className="panel">
+              <h4 style={{ marginTop: 0 }}>Entradas de la noche</h4>
+              {n.porTipo.map((x) => <div key={x.nombre} style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid var(--borde, #eee)", padding: "4px 0" }}><span>{x.nombre}{!x.cobra && <span className="suave pequeno"> · sin cobro</span>}</span><b>{x.cantidad}</b></div>)}
+            </div>
+          )}
+        </>
+      )}
+      <Historial sucursalId={sucursalId} />
+    </>
+  );
+}
+
+function Historial({ sucursalId }: { sucursalId: string }) {
+  const h = useDatos<Noche[]>(`/central/nocturno/noches${sucursalId ? `?sucursalId=${sucursalId}` : ""}`);
+  const cerradas = (h.datos ?? []).filter((x) => x.estado === "CERRADO");
+  if (!cerradas.length) return null;
+  return (
+    <div className="panel" style={{ marginTop: 12 }}>
+      <h4 style={{ marginTop: 0 }}>Noches anteriores</h4>
+      {cerradas.map((x) => (
+        <div key={x.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", borderBottom: "1px solid var(--borde, #eee)", padding: "4px 0" }}>
+          <span><b>{x.nombre}</b> <span className="suave pequeno">· {fechaCorta(x.abiertoEn.slice(0, 10))}</span></span>
+          <span>{x.entraron} entraron{x.aforo > 0 ? ` · aforo ${x.aforo}` : ""}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------------------------ Botellas guardadas
+function Botellas({ aviso }: { aviso: Aviso_ }) {
+  const [buscar, setBuscar] = useState("");
+  const lista = useDatos<Botella[]>(`/central/nocturno/botellas?estado=GUARDADA${buscar.trim() ? `&buscar=${encodeURIComponent(buscar.trim())}` : ""}`);
+  const [nueva, setNueva] = useState(false);
+  const [f, setF] = useState({ cliente: "", telefono: "", botella: "", nivel: "1/2", mesa: "", dias: "30" });
+  const [guardando, setGuardando] = useState(false);
+  const guardar = async () => {
+    setGuardando(true);
+    try {
+      const r = await api<{ numero: string; venceEl: string }>("/central/nocturno/botellas", { metodo: "POST", cuerpo: {
+        clienteNombre: f.cliente.trim(), telefono: f.telefono.trim() || null, botella: f.botella.trim(), nivel: f.nivel, mesa: f.mesa.trim() || null, dias: Math.max(1, Math.round(num(f.dias))) } });
+      aviso(`Botella #${r.numero} guardada hasta el ${fechaCorta(r.venceEl)}.`); setNueva(false); setF({ cliente: "", telefono: "", botella: "", nivel: "1/2", mesa: "", dias: "30" }); void lista.recargar();
+    } catch (e) { aviso((e as Error).message, "error"); }
+    setGuardando(false);
+  };
+  const cerrar = async (b: Botella, estado: "RETIRADA" | "DESCARTADA") => {
+    try { await api(`/central/nocturno/botellas/${b.id}/cerrar`, { metodo: "POST", cuerpo: { estado } }); aviso(estado === "RETIRADA" ? "Botella entregada al cliente." : "Botella descartada."); void lista.recargar(); }
+    catch (e) { aviso((e as Error).message, "error"); }
+  };
+  return (
+    <>
+      <div className="fila-acciones" style={{ marginBottom: 10 }}>
+        <button className="boton primario" onClick={() => setNueva(!nueva)}>Guardar una botella</button>
+        <input style={{ maxWidth: 260 }} placeholder="Buscar por cliente, botella o número" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+      </div>
+      <Aviso texto={lista.error} />
+      {nueva && (
+        <div className="panel" style={{ marginBottom: 12, maxWidth: 640 }}>
+          <div className="dos-col">
+            <label className="campo"><span>Cliente</span><input value={f.cliente} maxLength={80} onChange={(e) => setF({ ...f, cliente: e.target.value })} /></label>
+            <label className="campo"><span>Teléfono</span><input inputMode="tel" value={f.telefono} maxLength={30} onChange={(e) => setF({ ...f, telefono: e.target.value })} /></label>
+            <label className="campo"><span>Botella</span><input value={f.botella} maxLength={80} placeholder="Johnnie Walker Black" onChange={(e) => setF({ ...f, botella: e.target.value })} /></label>
+            <label className="campo"><span>Cuánto queda</span>
+              <select value={f.nivel} onChange={(e) => setF({ ...f, nivel: e.target.value })}><option value="1/4">Un cuarto</option><option value="1/2">La mitad</option><option value="3/4">Tres cuartos</option></select></label>
+            <label className="campo"><span>Mesa</span><input value={f.mesa} maxLength={30} onChange={(e) => setF({ ...f, mesa: e.target.value })} /></label>
+            <label className="campo"><span>Guardarla por (días)</span><input className="numero" inputMode="numeric" value={f.dias} onChange={(e) => setF({ ...f, dias: e.target.value.replace(/\D/g, "") })} /></label>
+          </div>
+          <div className="fila-acciones">
+            <button className="boton primario" disabled={guardando || f.cliente.trim().length < 2 || f.botella.trim().length < 2} onClick={() => void guardar()}>{guardando ? "Guardando…" : "Guardar botella"}</button>
+            <button className="boton" onClick={() => setNueva(false)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+      {!(lista.datos ?? []).length && !lista.cargando && <p className="suave">No hay botellas guardadas.</p>}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))", gap: 10 }}>
+        {(lista.datos ?? []).map((b) => (
+          <div key={b.id} className="tarjeta" style={{ margin: 0 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b>#{b.numero} · {b.cliente}</b><span className={b.vencida ? "texto-error pequeno" : "suave pequeno"}>{b.vencida ? "Vencida · " : "Vence "}{fechaCorta(b.venceEl)}</span></div>
+            <div>{b.botella} · <b>queda {b.nivel === "1/4" ? "un cuarto" : b.nivel === "1/2" ? "la mitad" : "tres cuartos"}</b>{b.mesa ? ` · mesa ${b.mesa}` : ""}</div>
+            <div className="fila-acciones" style={{ flexWrap: "wrap", marginTop: 6 }}>
+              <button className="boton primario" onClick={() => void cerrar(b, "RETIRADA")}>Entregar al cliente</button>
+              {b.telefono && <a className="boton" style={{ textDecoration: "none", color: "inherit" }} target="_blank" rel="noreferrer"
+                href={whatsapp(b.telefono, `Hola ${b.cliente.split(" ")[0]}, le recordamos que tiene guardada su botella ${b.botella} hasta el ${fechaCorta(b.venceEl)}. ¡Lo esperamos!`)}>Avisar por WhatsApp</a>}
+              <button className="boton" onClick={() => confirm(`¿Descartar la botella #${b.numero}?`) && void cerrar(b, "DESCARTADA")}>Descartar</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------------------------ Reservas
+function Reservas({ aviso }: { aviso: Aviso_ }) {
+  const [buscar, setBuscar] = useState("");
+  const lista = useDatos<Reserva[]>(`/central/nocturno/reservas${buscar.trim() ? `?buscar=${encodeURIComponent(buscar.trim())}` : ""}`);
+  const [nueva, setNueva] = useState(false);
+  const vacio = { fecha: hoyRD(), hora: "", mesa: "", nombre: "", telefono: "", personas: "4", deposito: "", forma: "EFECTIVO", minimo: "", botella: "", notas: "" };
+  const [f, setF] = useState(vacio);
+  const [guardando, setGuardando] = useState(false);
+  const guardar = async () => {
+    setGuardando(true);
+    try {
+      const dep = num(f.deposito);
+      const r = await api<{ numero: string }>("/central/nocturno/reservas", { metodo: "POST", cuerpo: {
+        fecha: f.fecha, hora: f.hora || null, mesa: f.mesa.trim() || null, nombre: f.nombre.trim(), telefono: f.telefono.trim() || null, personas: Math.max(1, Math.round(num(f.personas))),
+        deposito: dep.toFixed(2), ...(dep > 0 ? { formaDeposito: f.forma } : {}), ...(num(f.minimo) > 0 ? { consumoMinimo: num(f.minimo).toFixed(2) } : {}), botella: f.botella.trim() || null, notas: f.notas.trim() || null } });
+      aviso(`Reserva #${r.numero} guardada.`); setNueva(false); setF(vacio); void lista.recargar();
+    } catch (e) { aviso((e as Error).message, "error"); }
+    setGuardando(false);
+  };
+  const estado = async (r: Reserva, e: "LLEGO" | "NO_LLEGO" | "CANCELADA") => {
+    try { await api(`/central/nocturno/reservas/${r.id}/estado`, { metodo: "POST", cuerpo: { estado: e } }); void lista.recargar(); }
+    catch (er) { aviso((er as Error).message, "error"); }
+  };
+  const ETQ: Record<string, string> = { PENDIENTE: "Pendiente", LLEGO: "Llegó", NO_LLEGO: "No llegó", CANCELADA: "Cancelada" };
+  return (
+    <>
+      <div className="fila-acciones" style={{ marginBottom: 10 }}>
+        <button className="boton primario" onClick={() => setNueva(!nueva)}>Nueva reserva</button>
+        <input style={{ maxWidth: 260 }} placeholder="Buscar por nombre, teléfono o mesa" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+      </div>
+      <Aviso texto={lista.error} />
+      {nueva && (
+        <div className="panel" style={{ marginBottom: 12, maxWidth: 700 }}>
+          <div className="dos-col">
+            <label className="campo"><span>Nombre</span><input value={f.nombre} maxLength={80} onChange={(e) => setF({ ...f, nombre: e.target.value })} /></label>
+            <label className="campo"><span>Teléfono</span><input inputMode="tel" value={f.telefono} maxLength={30} onChange={(e) => setF({ ...f, telefono: e.target.value })} /></label>
+            <label className="campo"><span>Fecha</span><input type="date" min={hoyRD()} value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} /></label>
+            <label className="campo"><span>Hora (opcional)</span><input type="time" value={f.hora} onChange={(e) => setF({ ...f, hora: e.target.value })} /></label>
+            <label className="campo"><span>Mesa o zona</span><input value={f.mesa} maxLength={30} placeholder="VIP 3" onChange={(e) => setF({ ...f, mesa: e.target.value })} /></label>
+            <label className="campo"><span>Personas</span><input className="numero" inputMode="numeric" value={f.personas} onChange={(e) => setF({ ...f, personas: e.target.value.replace(/\D/g, "") })} /></label>
+            <label className="campo"><span>Depósito (RD$)</span><input className="numero" inputMode="decimal" value={f.deposito} onChange={(e) => setF({ ...f, deposito: e.target.value.replace(/[^\d.]/g, "") })} /></label>
+            {num(f.deposito) > 0 && <label className="campo"><span>Cómo pagó el depósito</span>
+              <select value={f.forma} onChange={(e) => setF({ ...f, forma: e.target.value })}><option value="EFECTIVO">Efectivo</option><option value="TARJETA">Tarjeta</option><option value="TRANSFERENCIA">Transferencia</option><option value="OTRO">Otro</option></select></label>}
+            <label className="campo"><span>Consumo mínimo (RD$)</span><input className="numero" inputMode="decimal" value={f.minimo} onChange={(e) => setF({ ...f, minimo: e.target.value.replace(/[^\d.]/g, "") })} /></label>
+            <label className="campo"><span>Botella o paquete pedido</span><input value={f.botella} maxLength={120} onChange={(e) => setF({ ...f, botella: e.target.value })} /></label>
+          </div>
+          <label className="campo"><span>Notas (cumpleaños, torta, quién la recibe…)</span><input value={f.notas} maxLength={300} onChange={(e) => setF({ ...f, notas: e.target.value })} /></label>
+          <p className="suave pequeno" style={{ margin: "0 0 8px" }}>El depósito queda anotado en la reserva, pero el sistema todavía no lo descuenta solo: al cobrar la mesa, el cajero lo resta a mano.</p>
+          <div className="fila-acciones">
+            <button className="boton primario" disabled={guardando || f.nombre.trim().length < 2} onClick={() => void guardar()}>{guardando ? "Guardando…" : "Guardar reserva"}</button>
+            <button className="boton" onClick={() => setNueva(false)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+      {!(lista.datos ?? []).length && !lista.cargando && <p className="suave">No hay reservas desde hoy en adelante.</p>}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(320px,1fr))", gap: 10 }}>
+        {(lista.datos ?? []).map((r) => (
+          <div key={r.id} className="tarjeta" style={{ margin: 0, opacity: r.estado === "PENDIENTE" || r.estado === "LLEGO" ? 1 : 0.6 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b>#{r.numero} · {r.nombre}</b><span className="suave pequeno">{fechaCorta(r.fecha)}{r.hora ? ` · ${r.hora}` : ""}</span></div>
+            <div>{r.mesa ? `Mesa ${r.mesa} · ` : ""}{r.personas} {r.personas === 1 ? "persona" : "personas"} · <b>{ETQ[r.estado]}</b></div>
+            {r.botella && <div className="pequeno">Botella: {r.botella}</div>}
+            {Number(r.deposito) > 0 && <div className="pequeno">Depósito: <b>{dinero(r.deposito)}</b> ({r.formaDeposito?.toLowerCase()})</div>}
+            {r.consumoMinimo && <div className="pequeno">Consumo mínimo: <b>{dinero(r.consumoMinimo)}</b></div>}
+            {r.notas && <div className="suave pequeno">{r.notas}</div>}
+            {r.estado === "PENDIENTE" && (
+              <div className="fila-acciones" style={{ flexWrap: "wrap", marginTop: 6 }}>
+                <button className="boton primario" onClick={() => void estado(r, "LLEGO")}>Llegó</button>
+                <button className="boton" onClick={() => void estado(r, "NO_LLEGO")}>No llegó</button>
+                {r.telefono && <a className="boton" style={{ textDecoration: "none", color: "inherit" }} target="_blank" rel="noreferrer"
+                  href={whatsapp(r.telefono, `Hola ${r.nombre.split(" ")[0]}, confirmamos su reserva${r.mesa ? ` de la mesa ${r.mesa}` : ""} para el ${fechaCorta(r.fecha)}${r.hora ? ` a las ${r.hora}` : ""}. ¡Lo esperamos!`)}>Confirmar por WhatsApp</a>}
+                <button className="boton" onClick={() => confirm(`¿Cancelar la reserva #${r.numero}?${Number(r.deposito) > 0 ? " Recuerde resolver la devolución del depósito." : ""}`) && void estado(r, "CANCELADA")}>Cancelar</button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------------------------ Tipos de entrada
+function Entradas({ aviso }: { aviso: Aviso_ }) {
+  const lista = useDatos<Tipo[]>("/central/nocturno/tipos-entrada");
+  const aux = useDatos<{ impuestos: { id: string; nombre: string; tasa: number }[] }>("/central/productos-auxiliares");
+  const [nuevo, setNuevo] = useState(false);
+  const [f, setF] = useState({ nombre: "", precio: "" });
+  const [guardando, setGuardando] = useState(false);
+  const crear = async () => {
+    if (f.nombre.trim().length < 2) return aviso("Escriba el nombre de la entrada.", "error");
+    setGuardando(true);
+    try {
+      let presentacionId: string | null = null;
+      if (num(f.precio) > 0) {
+        const itbis = aux.datos?.impuestos.find((i) => i.tasa === 0.18) ?? aux.datos?.impuestos[0];
+        if (!itbis) throw new Error("No hay ITBIS configurado.");
+        // Un producto de tipo servicio: así factura, ITBIS y comprobante funcionan como en cualquier venta
+        const p = await api<{ id: string }>("/central/productos", { metodo: "POST", cuerpo: {
+          sku: "ENT" + Date.now().toString(36).slice(-6).toUpperCase(), nombre: `Entrada ${f.nombre.trim()}`, tipo: "SERVICIO", impuestoId: itbis.id, precioIncluyeItbis: true, categoriaId: null,
+          presentaciones: [{ nombre: "Unidad", factor: "1", codigos: [], precios: { "1": num(f.precio).toFixed(2) }, porcentajes: {}, bases: {} }], sucursales: [], proveedores: [],
+        } });
+        presentacionId = (await api<{ presentaciones: { id: string }[] }>(`/central/productos/${p.id}`)).presentaciones[0].id;
+        window.dispatchEvent(new Event("factpos:catalogo"));
+      }
+      await api("/central/nocturno/tipos-entrada", { metodo: "POST", cuerpo: { nombre: f.nombre.trim(), presentacionId, activo: true } });
+      setNuevo(false); setF({ nombre: "", precio: "" }); aviso("Entrada creada."); void lista.recargar();
+    } catch (e) { aviso((e as Error).message, "error"); }
+    setGuardando(false);
+  };
+  const alternar = async (t: Tipo) => {
+    try { await api(`/central/nocturno/tipos-entrada/${t.id}`, { metodo: "PUT", cuerpo: { nombre: t.nombre, presentacionId: t.presentacionId, activo: !t.activo } }); void lista.recargar(); }
+    catch (e) { aviso((e as Error).message, "error"); }
+  };
+  return (
+    <>
+      <div className="fila-acciones" style={{ marginBottom: 10 }}><button className="boton primario" onClick={() => setNuevo(!nuevo)}>Nueva entrada</button></div>
+      <Aviso texto={lista.error} />
+      {nuevo && (
+        <div className="panel" style={{ marginBottom: 12, maxWidth: 520 }}>
+          <div className="dos-col">
+            <label className="campo"><span>Nombre</span><input value={f.nombre} maxLength={50} placeholder="General, VIP, Lista, Cortesía…" onChange={(e) => setF({ ...f, nombre: e.target.value })} /></label>
+            <label className="campo"><span>Precio (ITBIS incluido; vacío = no cobra)</span><input className="numero" inputMode="decimal" value={f.precio} onChange={(e) => setF({ ...f, precio: e.target.value.replace(/[^\d.]/g, "") })} /></label>
+          </div>
+          <div className="fila-acciones">
+            <button className="boton primario" disabled={guardando} onClick={() => void crear()}>{guardando ? "Creando…" : "Crear entrada"}</button>
+            <button className="boton" onClick={() => setNuevo(false)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+      <div className="panel">
+        {!(lista.datos ?? []).length && !lista.cargando && <p className="suave">Todavía no hay entradas. Cree por ejemplo «General» con su precio y «Cortesía» sin precio.</p>}
+        {(lista.datos ?? []).map((t) => (
+          <div key={t.id} className="tarjeta" style={{ marginBottom: 8, opacity: t.activo ? 1 : 0.6, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+            <span><b>{t.nombre}</b> <span className="suave">· {t.presentacionId ? (t.precio ? dinero(t.precio) : "cobra") : "no cobra"}</span></span>
+            <button className="boton" onClick={() => void alternar(t)}>{t.activo ? "Desactivar" : "Activar"}</button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}

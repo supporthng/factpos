@@ -43,4 +43,11 @@ describe("módulos de la empresa", () => {
   it("la bicicleta es un tamaño de vehículo", () => {
     expect(TAMANOS_VEHICULO.map((t) => t.id)).toContain("BICICLETA");
   });
+
+  it("lo nocturno solo existe si se enciende y no enciende nada más", () => {
+    expect(tieneModulo("NOCTURNO", "DISCOTECA")).toBe(false);
+    expect(tieneModulo("NOCTURNO", "TIENDA", ["NOCTURNO"])).toBe(true);
+    expect(tieneModulo("LAVANDERIA", "TIENDA", ["NOCTURNO"])).toBe(false);
+    expect(tieneMesas("DISCOTECA")).toBe(true);
+  });
 });

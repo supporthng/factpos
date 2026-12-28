@@ -19,6 +19,7 @@ export const EDICIONES = [
   { id: "CELULARES", nombre: "FactPOS Celulares", slug: "celulares", tipoNegocio: "TIENDA", modulos: ["CELULARES"], lema: "Equipos con IMEI y garantía, venta a cuotas con cobranza y servicio técnico para tiendas de celulares y electrónica" },
   { id: "FERRETERIA", nombre: "FactPOS Ferretería", slug: "ferreteria", tipoNegocio: "TIENDA", modulos: ["FERRETERIA"], lema: "Cotizaciones, venta a crédito a contratistas y entregas a la obra con chofer y hoja de ruta, para ferreterías y materiales de construcción" },
   { id: "BOUTIQUE", nombre: "FactPOS Boutique", slug: "boutique", tipoNegocio: "TIENDA", modulos: ["BOUTIQUE"], lema: "Ropa, zapatos, carteras y accesorios por modelo, talla y color, con etiquetas de código de barras, apartados con abonos y existencias por sucursal" },
+  { id: "DISCOTECA", nombre: "FactPOS Discoteca", slug: "discoteca", tipoNegocio: "DISCOTECA", modulos: ["NOCTURNO"], lema: "Puerta con aforo y entradas, mesas y botellas, botellas guardadas y reservas con depósito, para discotecas y bares nocturnos" },
   { id: "LAVANDERIA", nombre: "FactPOS Lavandería", slug: "lavanderia", tipoNegocio: "TIENDA", modulos: ["LAVANDERIA"], lema: "Recibo de ropa con ticket numerado, lavado por prenda o por libra, fecha de entrega y aviso por WhatsApp cuando está lista, para lavanderías y tintorerías" },
 ] as const satisfies readonly { id: string; nombre: string; slug: string; tipoNegocio: TipoNegocio; lema: string; /** módulos que la edición enciende además de los de su tipo */ modulos?: readonly ModuloEmpresa[] }[];
 

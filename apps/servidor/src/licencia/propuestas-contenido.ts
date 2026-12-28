@@ -392,6 +392,30 @@ export const PROPUESTAS: PropuestaTipo[] = [
     ],
     viñetas: ["Cotizaciones que se convierten en pedido y factura", "Venta a crédito con estado de cuenta", "Entregas a la obra con chofer y hoja de ruta", "Existencia por sucursal"],
   },
+  // ------------------------------------------------------------------------------------------ Discoteca
+  {
+    id: "DISCOTECA", slug: "discoteca", nombre: "FactPOS Discoteca",
+    para: "Para discotecas y bares nocturnos, con una o varias sucursales",
+    titulo: "La puerta, las mesas y las botellas de la noche",
+    resumen: "Todo lo de bar y restaurante (mesas, comandas, cuentas abiertas y propina), más la puerta con aforo y entradas, las botellas guardadas y las reservas de mesa con depósito.",
+    retos: [
+      { t: "«¿Cuánta gente hay adentro?»", d: "La puerta cuenta entradas y salidas y avisa cuando se llena el aforo." },
+      { t: "Entradas con precio y cortesías", d: "General, VIP, lista o cortesía: las que cobran se mandan a la caja con factura normal." },
+      { t: "La botella que sobró", d: "Se guarda con el nombre del cliente y su vencimiento, y se le avisa por WhatsApp." },
+      { t: "Reservas con depósito", d: "Mesa, hora, personas, depósito y consumo mínimo, con estado de llegó o no llegó." },
+    ],
+    areas: [
+      { nombre: "Puerta", titulo: "Abrir la noche y contar la puerta", intro: "La noche se abre y se cierra a mano, aunque pase de la medianoche.", tarjetas: [
+        { i: "🚪", t: "Aforo en vivo", d: "Adentro ahora, entraron y salieron, con barra de aforo." },
+        { i: "🎟️", t: "Tipos de entrada", d: "Con precio o sin cobro; las que cobran salen por la caja con ITBIS y comprobante." },
+      ] },
+      { nombre: "Mesas", titulo: "Botellas y reservas", intro: "Lo que se queda para otra noche y lo que se reserva.", tarjetas: [
+        { i: "🍾", t: "Botellas guardadas", d: "Botella, cuánto queda, mesa y fecha de vencimiento." },
+        { i: "📅", t: "Reservas de mesa", d: "Depósito, consumo mínimo y confirmación por WhatsApp." },
+      ] },
+    ],
+    viñetas: ["Puerta con aforo en vivo", "Entradas con precio, VIP y cortesías", "Botellas guardadas con vencimiento", "Reservas de mesa con depósito"],
+  },
   // ------------------------------------------------------------------------------------------ Lavandería
   {
     id: "LAVANDERIA", slug: "lavanderia", nombre: "FactPOS Lavandería",
