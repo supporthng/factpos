@@ -84,10 +84,11 @@ function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void
   const ordenes = useDatos<Orden[]>(`/central/lavanderia/ordenes?estado=ACTIVAS${buscar.trim() ? `&buscar=${encodeURIComponent(buscar.trim())}` : ""}`);
   const [nueva, setNueva] = useState(false);
   const [cobrando, setCobrando] = useState<Orden | null>(null);
+  const resumen = useDatos<{ recibidasHoy: number; entregadasHoy: number; enProceso: number; listas: number; sinRecoger: number; paraHoy: number; atrasadas: number; abonadoHoy: string }>("/central/lavanderia/resumen");
   const [abonando, setAbonando] = useState<Orden | null>(null);
   const [aCaja, setACaja] = useState<Orden | null>(null);
   const actuar = async (ruta: string, cuerpo?: unknown, ok?: string) => {
-    try { await api(ruta, { metodo: "POST", cuerpo: cuerpo ?? {} }); if (ok) aviso(ok); void ordenes.recargar(); }
+    try { await api(ruta, { metodo: "POST", cuerpo: cuerpo ?? {} }); if (ok) aviso(ok); void ordenes.recargar(); void resumen.recargar(); }
     catch (e) { aviso((e as Error).message, "error"); }
   };
   if (cobrando) {
@@ -99,7 +100,7 @@ function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void
       onCreada={async (ventaId) => {
         try { await api(`/central/lavanderia/ordenes/${cobrando.id}/factura`, { metodo: "POST", cuerpo: { ventaId } }); aviso(`Ropa #${cobrando.numero} cobrada y entregada.`); }
         catch (e) { aviso(`La factura se emitió, pero la orden no se pudo cerrar: ${(e as Error).message}`, "error"); }
-        setCobrando(null); void ordenes.recargar();
+        setCobrando(null); void ordenes.recargar(); void resumen.recargar();
       }} />;
   }
   const lista = ordenes.datos ?? [];
@@ -115,8 +116,17 @@ function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void
         {(() => { const x = lista.filter((o) => o.estado === "LISTO" && diasLista(o) >= 3).length; return x > 0 && <span className="texto-error pequeno">{x} {x === 1 ? "orden lista sin recoger" : "órdenes listas sin recoger"} hace 3 días o más</span>; })()}
       </div>
       <Aviso texto={ordenes.error} />
-      {abonando && <Abonar orden={abonando} onCerrar={() => setAbonando(null)} onListo={(m) => { setAbonando(null); aviso(m); void ordenes.recargar(); }} />}
-      {aCaja && <EnviarACaja orden={aCaja} onCerrar={() => setACaja(null)} onListo={(m) => { setACaja(null); aviso(m); void ordenes.recargar(); }} />}
+      {resumen.datos && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 8, marginBottom: 12 }}>
+          {([["Recibidas hoy", resumen.datos.recibidasHoy, false], ["Entregadas hoy", resumen.datos.entregadasHoy, false], ["Para entregar hoy", resumen.datos.paraHoy, false],
+            ["Atrasadas", resumen.datos.atrasadas, resumen.datos.atrasadas > 0], ["Listas sin recoger (3+ días)", resumen.datos.sinRecoger, resumen.datos.sinRecoger > 0],
+            ["Abonado hoy", `RD$ ${Number(resumen.datos.abonadoHoy).toLocaleString("es-DO", { minimumFractionDigits: 2 })}`, false]] as const).map(([t, v, alerta]) => (
+            <div key={t} className="tarjeta" style={{ margin: 0 }}><div className="suave pequeno">{t}</div><div className={alerta ? "texto-error" : ""} style={{ fontSize: "1.3em", fontWeight: 700 }}>{v}</div></div>
+          ))}
+        </div>
+      )}
+      {abonando && <Abonar orden={abonando} onCerrar={() => setAbonando(null)} onListo={(m) => { setAbonando(null); aviso(m); void ordenes.recargar(); void resumen.recargar(); }} />}
+      {aCaja && <EnviarACaja orden={aCaja} onCerrar={() => setACaja(null)} onListo={(m) => { setACaja(null); aviso(m); void ordenes.recargar(); void resumen.recargar(); }} />}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 12, alignItems: "start" }}>
         {COL.map(([est, titulo]) => {
           const f = lista.filter((o) => o.estado === est);
@@ -161,7 +171,7 @@ function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void
         })}
       </div>
       {nueva && <NuevaOrden onCerrar={() => setNueva(false)}
-        onCreada={(o) => { setNueva(false); aviso(`Orden #${o.numero} creada. Entrega prometida: ${fechaCorta(o.prometidaPara)}.`); void ordenes.recargar(); }} />}
+        onCreada={(o) => { setNueva(false); aviso(`Orden #${o.numero} creada. Entrega prometida: ${fechaCorta(o.prometidaPara)}.`); void ordenes.recargar(); void resumen.recargar(); }} />}
     </>
   );
 }

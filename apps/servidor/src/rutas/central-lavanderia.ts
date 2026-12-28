@@ -139,6 +139,25 @@ export async function rutasLavanderia(app: FastifyInstance) {
     if (!o) throw new ErrorNegocio("Orden no encontrada", 404);
     return o;
   };
+  /** Resumen del día (hora de Santo Domingo): lo que entró, salió y sigue pendiente, y lo abonado hoy */
+  app.get("/central/lavanderia/resumen", async (req) => {
+    const { sucursalId } = z.object({ sucursalId: uuid.optional() }).parse(req.query);
+    const r = await pool.query(
+      `WITH hoy AS (SELECT (now() AT TIME ZONE 'America/Santo_Domingo')::date AS d), o AS (
+         SELECT o.*, (o.entrada_en AT TIME ZONE 'America/Santo_Domingo')::date AS entro, (o.entregado_en AT TIME ZONE 'America/Santo_Domingo')::date AS salio
+           FROM lavanderia_ordenes o JOIN sucursales s ON s.id = o.sucursal_id
+          WHERE s.empresa_id = $1 AND ($2::uuid[] IS NULL OR s.id = ANY($2::uuid[])) AND ($3::uuid IS NULL OR s.id = $3))
+       SELECT COUNT(*) FILTER (WHERE entro = (SELECT d FROM hoy) AND estado <> 'CANCELADO')::int AS "recibidasHoy",
+              COUNT(*) FILTER (WHERE salio = (SELECT d FROM hoy) AND estado = 'ENTREGADO')::int AS "entregadasHoy",
+              COUNT(*) FILTER (WHERE estado IN ('RECIBIDO','EN_PROCESO'))::int AS "enProceso",
+              COUNT(*) FILTER (WHERE estado = 'LISTO')::int AS "listas",
+              COUNT(*) FILTER (WHERE estado = 'LISTO' AND listo_en < now() - interval '3 days')::int AS "sinRecoger",
+              COUNT(*) FILTER (WHERE estado IN ('RECIBIDO','EN_PROCESO','LISTO') AND prometida_para = (SELECT d FROM hoy))::int AS "paraHoy",
+              COUNT(*) FILTER (WHERE estado IN ('RECIBIDO','EN_PROCESO') AND prometida_para < (SELECT d FROM hoy))::int AS "atrasadas",
+              COALESCE((SELECT SUM(a.monto) FROM lavanderia_abonos a JOIN o ON o.id = a.orden_id WHERE (a.creado_en AT TIME ZONE 'America/Santo_Domingo')::date = (SELECT d FROM hoy)), 0)::text AS "abonadoHoy"
+         FROM o`, [empresaDe(req), sucursalesDe(req), sucursalId ?? null]);
+    return r.rows[0];
+  });
   /** RECIBIDO → EN_PROCESO → LISTO · CANCELADO desde cualquier estado abierto */
   app.post("/central/lavanderia/ordenes/:id/estado", async (req) => {
     const { id } = z.object({ id: uuid }).parse(req.params);

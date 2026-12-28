@@ -72,4 +72,9 @@ describe("módulo de lavandería", () => {
     expect(p).toContain("Abono hoy (opcional)");
     expect(p).toContain("Total estimado");
   });
+
+  it("resumen del día", () => {
+    expect(leer("./rutas/central-lavanderia.ts")).toContain("/central/lavanderia/resumen");
+    expect(leer("../../admin/src/paginas/Lavanderia.tsx")).toContain("Listas sin recoger (3+ días)");
+  });
 });
