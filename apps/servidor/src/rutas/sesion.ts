@@ -84,7 +84,7 @@ export async function rutasSesionCaja(app: FastifyInstance) {
     if (!tienePermiso(u.permisos, "venta.crear") && !soloSalon) throw new ErrorNegocio(`${u.nombre} no tiene permiso para vender en caja`, 403);
     fallos.delete(llave);
     const token = crearToken({ t: "caja", u: u.id, e: ctx.empresaId, c: cajaId, n: u.nombre, p: u.permisos }, 16);
-    return { token, usuario: { id: u.id, nombre: u.nombre, ...(soloSalon ? { soloSalon: true } : {}) } };
+    return { token, usuario: { id: u.id, nombre: u.nombre, ...(soloSalon ? { soloSalon: true } : {}), ...(u.permisos.includes("caja.solo_cobro") ? { soloCobro: true } : {}) } };
   });
 }
 

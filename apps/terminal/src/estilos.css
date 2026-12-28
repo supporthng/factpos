@@ -1422,3 +1422,9 @@ input.ref.requerido { border-color: var(--error); box-shadow: 0 0 0 2px color-mi
 .pc-factura { min-width: 0; max-height: 70vh; overflow: auto; }
 @media (max-width: 760px) { .pc-grid { grid-template-columns: 1fr; } }
 .selector-modo button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Cajero de solo cobro: la cuenta se ve en lectura (la barra y el mesero son quienes cargan el consumo) */
+.cuenta-doble.una-col { grid-template-columns: minmax(0, 1fr); max-width: 620px; margin: 0 auto; }
+.solo-lectura .cuenta-lineas .factura-acciones button, .solo-lectura .cuenta-lineas .factura-acciones select,
+.solo-lectura .pestanas, .solo-lectura .cuenta-destino, .solo-lectura .cuenta-tiempos, .solo-lectura .fila-principal,
+.solo-lectura .fila-sec button:nth-child(n+2) { display: none; }

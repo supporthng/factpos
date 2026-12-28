@@ -82,6 +82,7 @@ export const tienePermiso = (permisos: string[], p: string) =>
 export const PERMISOS: { id: string; grupo: "Caja" | "Administración"; nombre: string }[] = [
   { id: "venta.crear", grupo: "Caja", nombre: "Vender y abrir/cerrar su turno" },
   { id: "salon.mesero", grupo: "Caja", nombre: "Mesero: entra con su PIN al salón, toma pedidos de sus mesas (y de las libres) y pide la pre-cuenta; no abre turno ni cobra" },
+  { id: "caja.solo_cobro", grupo: "Caja", nombre: "Cajero de solo cobro (Discoteca): cobra lo que el mesero pide, pero no abre cuentas ni agrega, quita o cambia consumos, precios ni cantidades" },
   { id: "venta.descuento", grupo: "Caja", nombre: "Aprobar descuentos" },
   { id: "venta.precio", grupo: "Caja", nombre: "Aprobar cambio de precio (los 3 precios definidos)" },
   { id: "venta.anular", grupo: "Caja", nombre: "Aprobar anulaciones" },
