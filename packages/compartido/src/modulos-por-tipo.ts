@@ -6,6 +6,11 @@ import type { TipoNegocio } from "./tipo-negocio.js";
  * Cada tipo ve solo lo suyo: así la mueblería no ve «Tramería», la farmacia no ve «Entregas» y el bar no ve «Series y garantías».
  * (Las mesas, cuentas, comandas y propina de bares y restaurantes ya se activan solas por el tipo, en la caja y en el servidor.)
  */
+/** Secciones que un tipo de negocio no usa (el resto de los tipos las sigue viendo): en la discoteca se consume solo en el local, sin domicilio */
+export const SECCIONES_OCULTAS_POR_TIPO: Readonly<Record<string, readonly TipoNegocio[]>> = {
+  delivery: ["DISCOTECA"],
+};
+
 export const SECCIONES_POR_TIPO: Readonly<Record<string, readonly TipoNegocio[]>> = {
   // Mueblería y electrodomésticos: venta a plazos, cobranza, mora y entregas
   planes: ["MUEBLERIA"],
@@ -47,6 +52,7 @@ export const SECCIONES_POR_MODULO: Readonly<Record<string, readonly string[]>> =
 
 /** ¿Esta pantalla corresponde a ese tipo de negocio (o a un módulo que la enciende)? Con el tipo todavía desconocido (cargando o sin conexión) no se esconde nada. */
 export const seccionDisponible = (id: string, tipo: string | null | undefined, modulos?: readonly string[] | null): boolean => {
+  if (tipo && (SECCIONES_OCULTAS_POR_TIPO[id] as readonly string[] | undefined)?.includes(tipo)) return false;
   const solo = SECCIONES_POR_TIPO[id];
   if (!solo || !tipo) return true;
   if ((solo as readonly string[]).includes(tipo)) return true;

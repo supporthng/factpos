@@ -155,7 +155,7 @@ export function Cuentas({ ajustes, config, catalogo, nivel, usuarioNombre, soloM
                 {soloMias ? "Mis mesas ✓" : "Mis mesas"}
               </button>
             )}
-            <button className="boton fantasma" onClick={() => setPantalla("LLEVAR")}>Para llevar / domicilio</button>
+            {config.tipoNegocio !== "DISCOTECA" && <button className="boton fantasma" onClick={() => setPantalla("LLEVAR")}>Para llevar / domicilio</button>}
             <button className="boton fantasma" title="Platos que se acabaron: nadie los puede ordenar" onClick={() => setPantalla("AGOTADOS")}>Agotados{agotados.size ? ` (${agotados.size})` : ""}</button>
             <button className="boton fantasma" onClick={() => setPantalla("RESERVAS")}>Reservas</button>
             {!soloMesero && <button className="boton fantasma chico" onClick={() => setPantalla("MESAS")}>Diseñar salón</button>}
