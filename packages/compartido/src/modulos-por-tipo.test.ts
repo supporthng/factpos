@@ -16,7 +16,7 @@ describe("pantallas por tipo de negocio", () => {
     }
   });
   it("lo común (ventas, inventario, cuentas por cobrar…) lo ve todo tipo; sin tipo conocido no se esconde nada", () => {
-    for (const t of TIPOS_NEGOCIO) for (const id of ["vender", "facturas", "productos", "cxc", "atrasados", "recibos", "comisiones", "delivery"]) expect(seccionDisponible(id, t)).toBe(true);
+    for (const t of TIPOS_NEGOCIO) for (const id of ["vender", "facturas", "productos", "cxc", "atrasados", "recibos", "comisiones"]) expect(seccionDisponible(id, t)).toBe(true);
     expect(seccionDisponible("farmacia", "")).toBe(true);
     expect(seccionDisponible("planes", null)).toBe(true);
   });
@@ -71,5 +71,13 @@ describe("pantallas por tipo de negocio", () => {
     expect(seccionDisponible("entregas", "TIENDA", [])).toBe(false);
     for (const id of ["planes", "cobranza", "mora", "apartados", "farmacia"]) expect(seccionDisponible(id, "TIENDA", ["FERRETERIA"])).toBe(false);
     expect(seccionDisponible("entregas", "MUEBLERIA")).toBe(true);
+  });
+});
+
+describe("secciones ocultas por tipo", () => {
+  it("la discoteca no usa delivery y los demás tipos siguen igual", () => {
+    expect(seccionDisponible("delivery", "DISCOTECA")).toBe(false);
+    for (const t of ["TIENDA", "BAR", "RESTAURANTE", "COMIDA_RAPIDA", "FARMACIA", "MUEBLERIA"]) expect(seccionDisponible("delivery", t)).toBe(true);
+    expect(seccionDisponible("delivery", null)).toBe(true);
   });
 });
