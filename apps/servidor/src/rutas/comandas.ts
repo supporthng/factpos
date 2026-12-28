@@ -130,7 +130,8 @@ export async function rutasComandas(app: FastifyInstance) {
     const ctx = await preparar(req);
     const f = z.object({ estacionId: uuid }).parse(req.query);
     const r = await pool.query(
-      `SELECT c.id, c.estacion_id AS "estacionId", c.numero::text, c.estado, c.creada_en AS "creadaEn", c.impresa_en AS "impresaEn", c.lista_en AS "listaEn", c.paso,
+      `SELECT c.id, c.estacion_id AS "estacionId", c.numero::text, c.estado, c.creada_en AS "creadaEn", c.impresa_en AS "impresaEn", c.lista_en AS "listaEn", c.paso, c.aceptada_en AS "aceptadaEn", c.faltante_nota AS "faltanteNota",
+              (SELECT u.nombre FROM usuarios u WHERE u.id = c.aceptada_por) AS "aceptadaPor",
               -- el reloj lo da el servidor: así el atraso no depende de la hora de cada pantalla
               floor(EXTRACT(EPOCH FROM (COALESCE(c.lista_en, now()) - c.creada_en)))::int AS "segundos",
               (SELECT e.alerta_minutos FROM estaciones e WHERE e.id = c.estacion_id) AS "alertaMinutos",
@@ -138,7 +139,7 @@ export async function rutasComandas(app: FastifyInstance) {
               (SELECT json_agg(json_build_object('descripcion', l.descripcion, 'cantidad', l.cantidad::text, 'persona', l.persona, 'nota', l.nota) ORDER BY l.descripcion)
                  FROM comanda_lineas l WHERE l.comanda_id = c.id) AS lineas
          FROM comandas c JOIN cuentas cu ON cu.id = c.cuenta_id
-        WHERE c.sucursal_id = $1 AND c.estacion_id = $2 AND (c.estado = 'PENDIENTE' OR c.lista_en > now() - interval '10 minutes')
+        WHERE c.sucursal_id = $1 AND c.estacion_id = $2 AND (c.estado = 'PENDIENTE' OR (c.lista_en > now() - interval '10 minutes' AND c.despachada_en IS NULL))
         ORDER BY (c.estado = 'LISTA'), c.creada_en`, [ctx.sucursalId, f.estacionId]);
     return r.rows;
   });
@@ -150,11 +151,52 @@ export async function rutasComandas(app: FastifyInstance) {
     return { ok: (r.rowCount ?? 0) > 0 };
   });
 
+  const quien = (req: unknown) => ((req as { sesionCaja?: { u?: string } }).sesionCaja?.u) ?? null;
+  /** La barra o la cocina toma la comanda («preparando»): queda quién y a qué hora. Es opcional: «Listo» sigue funcionando solo. */
+  app.post("/cajas/:cajaId/comandas/:id/aceptar", async (req) => {
+    const ctx = await preparar(req);
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const r = await pool.query("UPDATE comandas SET aceptada_en = COALESCE(aceptada_en, now()), aceptada_por = COALESCE(aceptada_por, $3) WHERE id = $1 AND sucursal_id = $2 AND estado = 'PENDIENTE'", [id, ctx.sucursalId, quien(req)]);
+    return { ok: (r.rowCount ?? 0) > 0 };
+  });
+  /** Entregada al mesero o a la mesa: sale de la lista de «Listas». */
+  app.post("/cajas/:cajaId/comandas/:id/despachar", async (req) => {
+    const ctx = await preparar(req);
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const r = await pool.query("UPDATE comandas SET despachada_en = COALESCE(despachada_en, now()), despachada_por = COALESCE(despachada_por, $3) WHERE id = $1 AND sucursal_id = $2 AND estado = 'LISTA'", [id, ctx.sucursalId, quien(req)]);
+    return { ok: (r.rowCount ?? 0) > 0 };
+  });
+  /** Avisar que falta algo (sin hielo, se acabó la botella…): el mesero lo ve en la cuenta. */
+  app.post("/cajas/:cajaId/comandas/:id/faltante", async (req) => {
+    const ctx = await preparar(req);
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const { nota } = z.object({ nota: z.string().trim().max(200).nullish() }).parse(req.body ?? {});
+    const r = await pool.query("UPDATE comandas SET faltante_en = CASE WHEN $3::text IS NULL THEN NULL ELSE now() END, faltante_nota = $3::text WHERE id = $1 AND sucursal_id = $2", [id, ctx.sucursalId, nota || null]);
+    return { ok: (r.rowCount ?? 0) > 0 };
+  });
+  /** Para el mesero: cómo van las comandas de su cuenta. */
+  app.get("/cajas/:cajaId/cuentas/:cuentaId/comandas", async (req) => {
+    const ctx = await preparar(req);
+    const { cuentaId } = z.object({ cuentaId: uuid }).parse(req.params);
+    return (await pool.query(
+      `SELECT c.numero::text, e.nombre AS estacion, c.estado, c.creada_en AS "creadaEn", c.aceptada_en AS "aceptadaEn", c.lista_en AS "listaEn", c.despachada_en AS "despachadaEn", c.faltante_nota AS "faltanteNota"
+         FROM comandas c JOIN estaciones e ON e.id = c.estacion_id WHERE c.cuenta_id = $1 AND c.sucursal_id = $2 ORDER BY c.creada_en DESC LIMIT 30`, [cuentaId, ctx.sucursalId])).rows;
+  });
+  /** Tiempos de servicio de una estación en las últimas 24 horas (minutos): de pedida a lista. */
+  app.get("/cajas/:cajaId/comandas/tiempos", async (req) => {
+    const ctx = await preparar(req);
+    const f = z.object({ estacionId: uuid }).parse(req.query);
+    const r = (await pool.query<{ n: number; promedio: string | null; maximo: string | null }>(
+      `SELECT count(*)::int AS n, ROUND(AVG(EXTRACT(EPOCH FROM (lista_en - creada_en)) / 60)::numeric, 1)::text AS promedio, ROUND(MAX(EXTRACT(EPOCH FROM (lista_en - creada_en)) / 60)::numeric, 1)::text AS maximo
+         FROM comandas WHERE sucursal_id = $1 AND estacion_id = $2 AND estado = 'LISTA' AND lista_en > now() - interval '24 hours'`, [ctx.sucursalId, f.estacionId])).rows[0];
+    return { atendidas: r.n, promedioMin: r.promedio, maximoMin: r.maximo };
+  });
+
   /** Devolver a la cola una comanda marcada «Lista» por error. */
   app.post("/cajas/:cajaId/comandas/:id/pendiente", async (req) => {
     const ctx = await preparar(req);
     const { id } = z.object({ id: uuid }).parse(req.params);
-    await pool.query("UPDATE comandas SET estado = 'PENDIENTE', lista_en = NULL WHERE id = $1 AND sucursal_id = $2", [id, ctx.sucursalId]);
+    await pool.query("UPDATE comandas SET estado = 'PENDIENTE', lista_en = NULL, despachada_en = NULL, despachada_por = NULL WHERE id = $1 AND sucursal_id = $2", [id, ctx.sucursalId]);
     return { ok: true };
   });
 
