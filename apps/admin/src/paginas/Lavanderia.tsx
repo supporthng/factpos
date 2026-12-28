@@ -155,7 +155,7 @@ function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void
                         {Number(o.abonado) > 0
                           ? <button className="boton primario" disabled={o.enCaja} onClick={() => setACaja(o)}>{o.enCaja ? "En caja" : "Enviar a caja (cobra lo que falta)"}</button>
                           : <button className="boton primario" onClick={() => setCobrando(o)}>Cobrar y entregar</button>}
-                        {o.telefono && <a className="boton" target="_blank" rel="noreferrer"
+                        {o.telefono && <a className="boton" style={{ textDecoration: "none", color: "inherit" }} target="_blank" rel="noreferrer"
                           href={whatsapp(o.telefono, `Hola ${o.cliente.split(" ")[0]}, su ropa (ticket #${o.numero}) ya está lista. ¡Lo esperamos!`)}>Avisar por WhatsApp</a>}
                       </>}
                       {!o.enCaja && <button className="boton" onClick={() => setAbonando(o)}>Abonar</button>}
@@ -228,8 +228,8 @@ function NuevaOrden({ onCerrar, onCreada }: { onCerrar: () => void; onCreada: (o
         {!activos.length && <p className="suave pequeno">Todavía no hay servicios: créelos en «Servicios y precios».</p>}
         {activos.map((s) => (
           <label key={s.id} className="en-linea" style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4 }}>
-            <input className="numero" style={{ width: 80 }} inputMode="decimal" placeholder="0" value={elegidos[s.id] ?? ""} onChange={(e) => setElegidos({ ...elegidos, [s.id]: e.target.value.replace(/[^\d.]/g, "") })} />
-            <span>{s.nombre} <span className="suave">· {s.precio ? `RD$ ${Number(s.precio).toFixed(2)} por ${UNIDAD[s.unidad][0]} · ` : ""}{UNIDAD[s.unidad][1]} · entrega en {s.diasEntrega} {s.diasEntrega === 1 ? "día" : "días"}</span></span>
+            <input className="numero" style={{ width: 84, minWidth: 84, flexShrink: 0 }} inputMode="decimal" placeholder="0" value={elegidos[s.id] ?? ""} onChange={(e) => setElegidos({ ...elegidos, [s.id]: e.target.value.replace(/[^\d.]/g, "") })} />
+            <span>{s.nombre} <span className="suave">· {s.precio ? `RD$ ${Number(s.precio).toFixed(2)} por ${UNIDAD[s.unidad][0]}` : UNIDAD[s.unidad][1]} · entrega en {s.diasEntrega} {s.diasEntrega === 1 ? "día" : "días"}</span></span>
           </label>
         ))}
         <div className="dos-col">
@@ -331,13 +331,13 @@ function Abonar({ orden, onCerrar, onListo }: { orden: Orden; onCerrar: () => vo
     <div className="panel" style={{ marginBottom: 12, maxWidth: 420 }}>
       <h3 style={{ marginTop: 0 }}>Abono a la orden #{orden.numero} · {orden.cliente}</h3>
       {Number(orden.abonado) > 0 && <p className="suave pequeno">Ya abonado: RD$ {Number(orden.abonado).toFixed(2)}</p>}
-      <label>Monto (RD$)<input inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value.replace(",", "."))} autoFocus /></label>
-      <label>Forma de pago
+      <label className="campo"><span>Monto (RD$)</span><input inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value.replace(",", "."))} autoFocus /></label>
+      <label className="campo"><span>Forma de pago</span>
         <select value={forma} onChange={(e) => setForma(e.target.value)}>
           <option value="EFECTIVO">Efectivo</option><option value="TARJETA">Tarjeta</option><option value="TRANSFERENCIA">Transferencia</option><option value="OTRO">Otro</option>
         </select>
       </label>
-      {forma !== "EFECTIVO" && <label>Referencia<input value={ref} onChange={(e) => setRef(e.target.value)} maxLength={60} /></label>}
+      {forma !== "EFECTIVO" && <label className="campo"><span>Referencia</span><input value={ref} onChange={(e) => setRef(e.target.value)} maxLength={60} /></label>}
       <Aviso texto={err} />
       <div className="fila-acciones">
         <button className="boton primario" disabled={guardando || !/^\d+(\.\d{1,2})?$/.test(monto.trim()) || !(Number(monto) > 0)} onClick={() => void guardar()}>{guardando ? "Guardando…" : "Guardar abono"}</button>
@@ -367,7 +367,7 @@ function EnviarACaja({ orden, onCerrar, onListo }: { orden: Orden; onCerrar: () 
       <h3 style={{ marginTop: 0 }}>Enviar a caja · orden #{orden.numero}</h3>
       <p className="suave pequeno">Ya abonó RD$ {Number(orden.abonado).toFixed(2)}. La caja cobra solo el resto.</p>
       {!lista.length && !cajas.cargando && <p className="texto-error pequeno">No hay una caja abierta en esta sucursal.</p>}
-      {!!lista.length && <label>Caja
+      {!!lista.length && <label className="campo"><span>Caja</span>
         <select value={elegida} onChange={(e) => setCajaId(e.target.value)}>{lista.map((c) => <option key={c.cajaId} value={c.cajaId}>{c.caja}</option>)}</select>
       </label>}
       <Aviso texto={err} />
