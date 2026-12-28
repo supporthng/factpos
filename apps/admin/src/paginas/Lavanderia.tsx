@@ -62,6 +62,22 @@ async function imprimirTicket(o: Orden) {
     <p class="s">Presente este ticket para retirar su ropa. Verifique sus prendas al recibirlas.</p></body></html>`);
 }
 
+/** Etiquetas por prenda (una por pieza recibida, o una sola si no se contó): número de orden, cliente y fecha, para pegar o prender a cada prenda */
+async function imprimirEtiquetas(o: Orden) {
+  const n = Math.max(1, o.prendas || 1);
+  const codigo = `LAV-${o.numero}`;
+  const barras = esCode128B(codigo) ? svgCode128(codigo, 1, 30).replace(/width="\d+" height="\d+"/, 'width="100%" height="30"') : "";
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const una = (i: number) => `<div class="e"><div class="n">#${o.numero} <small>${i}/${n}</small></div><div>${esc(o.cliente.slice(0, 26))}</div>
+    <div class="s">Entrega ${fechaCorta(o.prometidaPara)}</div>${barras}</div>`;
+  await imprimirHtml(`<!doctype html><html><head><meta charset="utf-8"><style>@page{size:50mm 30mm;margin:1mm}body{font:10px Arial,sans-serif;margin:0}
+    .e{width:48mm;height:28mm;overflow:hidden;page-break-after:always}.n{font-size:18px;font-weight:700}.n small{font-size:10px;font-weight:400}.s{font-size:9px;color:#333}</style></head><body>
+    ${Array.from({ length: n }, (_, i) => una(i + 1)).join("")}</body></html>`);
+}
+
+/** Días que lleva lista sin que la recojan */
+const diasLista = (o: Orden) => (o.listoEn ? Math.floor((Date.now() - new Date(o.listoEn).getTime()) / 86400e3) : 0);
+
 function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void }) {
   const [buscar, setBuscar] = useState("");
   const ordenes = useDatos<Orden[]>(`/central/lavanderia/ordenes?estado=ACTIVAS${buscar.trim() ? `&buscar=${encodeURIComponent(buscar.trim())}` : ""}`);
@@ -95,6 +111,7 @@ function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void
         <button className="boton primario" onClick={() => setNueva(true)}>Recibir ropa</button>
         <input style={{ maxWidth: 260 }} placeholder="Buscar por número, cliente o teléfono" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
         <button className="boton" onClick={() => void ordenes.recargar()}>Actualizar</button>
+        {(() => { const x = lista.filter((o) => o.estado === "LISTO" && diasLista(o) >= 3).length; return x > 0 && <span className="texto-error pequeno">{x} {x === 1 ? "orden lista sin recoger" : "órdenes listas sin recoger"} hace 3 días o más</span>; })()}
       </div>
       <Aviso texto={ordenes.error} />
       {abonando && <Abonar orden={abonando} onCerrar={() => setAbonando(null)} onListo={(m) => { setAbonando(null); aviso(m); void ordenes.recargar(); }} />}
@@ -117,6 +134,7 @@ function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void
                     <ul style={{ margin: "6px 0 6px 18px", padding: 0 }}>{o.lineas.map((l) => <li key={l.servicioId}>{l.servicio} · {cant(l)}</li>)}</ul>
                     {o.prendas > 0 && <p className="pequeno" style={{ margin: "0 0 4px" }}>Piezas recibidas: <b>{o.prendas}</b></p>}
                     {o.notas && <p className="suave pequeno" style={{ margin: "0 0 6px" }}>{o.notas}</p>}
+                    {o.estado === "LISTO" && diasLista(o) >= 3 && <p className="texto-error pequeno" style={{ margin: "0 0 6px" }}>Sin recoger hace {diasLista(o)} días</p>}
                     {Number(o.abonado) > 0 && <p className="pequeno" style={{ margin: "0 0 6px" }}>Abonado: <b>{dinero(o.abonado)}</b>{o.enCaja ? " · ya está en caja para cobrarse" : ""}</p>}
                     <div className="fila-acciones" style={{ flexWrap: "wrap" }}>
                       {o.estado === "RECIBIDO" && <button className="boton primario" onClick={() => void actuar(`/central/lavanderia/ordenes/${o.id}/estado`, { estado: "EN_PROCESO" })}>Empezar</button>}
@@ -129,6 +147,7 @@ function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void
                           href={whatsapp(o.telefono, `Hola ${o.cliente.split(" ")[0]}, su ropa (ticket #${o.numero}) ya está lista. ¡Lo esperamos!`)}>Avisar por WhatsApp</a>}
                       </>}
                       {!o.enCaja && <button className="boton" onClick={() => setAbonando(o)}>Abonar</button>}
+                      <button className="boton" onClick={() => void imprimirEtiquetas(o).catch((e) => aviso((e as Error).message, "error"))}>Etiquetas</button>
                       <button className="boton" onClick={() => void imprimirTicket(o).catch((e) => aviso((e as Error).message, "error"))}>Imprimir ticket</button>
                       <button className="boton" onClick={() => confirm(`¿Cancelar la orden #${o.numero} de ${o.cliente}?`) && void actuar(`/central/lavanderia/ordenes/${o.id}/estado`, { estado: "CANCELADO" }, "Orden cancelada.")}>Cancelar</button>
                     </div>

@@ -58,4 +58,10 @@ describe("módulo de lavandería", () => {
     // lo existente de apartados no cambia
     expect(pc).toContain("if (f.apartadoId) await c.query(\"UPDATE apartados SET estado = 'COMPLETADO'");
   });
+
+  it("etiquetas por prenda y aviso de ropa sin recoger", () => {
+    const p = leer("../../admin/src/paginas/Lavanderia.tsx");
+    expect(p).toContain("imprimirEtiquetas");
+    expect(p).toContain("Sin recoger hace");
+  });
 });
