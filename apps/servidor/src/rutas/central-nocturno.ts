@@ -139,6 +139,41 @@ export async function rutasNocturno(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // ------------------------------------------------------------------------------------------------ Comisión de meseros
+  /**
+   * Lo que vendió cada mesero en las cuentas ya cobradas durante la noche (cantidad × precio de la cuenta, antes de propina), y su comisión.
+   * Lo anulado o regalado no cuenta, y una venta que tiene nota de crédito (devuelta) tampoco comisiona. Se atribuye a quien puso cada producto en la cuenta.
+   */
+  app.get("/central/nocturno/comisiones", async (req) => {
+    const { nocheId, sucursalId } = z.object({ nocheId: uuid.optional(), sucursalId: uuid.optional() }).parse(req.query);
+    const suc = await sucursalValida(req, sucursalId);
+    const noche = (await pool.query<{ id: string; nombre: string; estado: string; abierto_en: string }>(
+      `SELECT e.id, e.nombre, e.estado, e.abierto_en FROM disco_eventos e JOIN sucursales s ON s.id = e.sucursal_id
+        WHERE s.empresa_id = $1 AND e.sucursal_id = $2 AND ($3::uuid IS NULL OR e.id = $3) ORDER BY e.abierto_en DESC LIMIT 1`, [empresaDe(req), suc, nocheId ?? null])).rows[0];
+    const pct = Number((await pool.query<{ p: string }>("SELECT comision_mesero_pct::text AS p FROM disco_config WHERE empresa_id = $1", [empresaDe(req)])).rows[0]?.p ?? 0);
+    if (!noche) return { pct, noche: null, meseros: [], totalVentas: "0.00", totalComision: "0.00" };
+    const filas = (await pool.query<{ usuarioId: string; nombre: string; ventas: string; cuentas: number }>(
+      `SELECT cl.creada_por AS "usuarioId", u.nombre, ROUND(SUM(cl.cantidad * cl.precio_unitario), 2)::text AS ventas, COUNT(DISTINCT cl.cuenta_id)::int AS cuentas
+         FROM cuenta_lineas cl JOIN cuentas c ON c.id = cl.cuenta_id JOIN ventas v ON v.id = cl.venta_id JOIN usuarios u ON u.id = cl.creada_por
+         JOIN disco_eventos e ON e.id = $1
+        WHERE c.sucursal_id = e.sucursal_id AND NOT cl.anulada AND v.creado_en >= e.abierto_en AND v.creado_en <= COALESCE(e.cerrado_en, now())
+          AND NOT EXISTS (SELECT 1 FROM ventas nc WHERE nc.venta_origen_id = v.id)
+        GROUP BY cl.creada_por, u.nombre ORDER BY SUM(cl.cantidad * cl.precio_unitario) DESC`, [noche.id])).rows;
+    const meseros = filas.map((f) => ({ ...f, comision: new Decimal(f.ventas).times(pct).div(100).toDecimalPlaces(2).toFixed(2) }));
+    return {
+      pct, noche: { id: noche.id, nombre: noche.nombre, estado: noche.estado }, meseros,
+      totalVentas: filas.reduce((a, f) => a.plus(f.ventas), new Decimal(0)).toFixed(2),
+      totalComision: meseros.reduce((a, f) => a.plus(f.comision), new Decimal(0)).toFixed(2),
+    };
+  });
+  app.put("/central/nocturno/comisiones", async (req) => {
+    const b = z.object({ meseroPct: z.coerce.number().min(0).max(100) }).parse(req.body);
+    await pool.query(
+      `INSERT INTO disco_config (empresa_id, comision_mesero_pct) VALUES ($1, $2) ON CONFLICT (empresa_id) DO UPDATE SET comision_mesero_pct = EXCLUDED.comision_mesero_pct`,
+      [empresaDe(req), b.meseroPct.toFixed(2)]);
+    return { ok: true };
+  });
+
   // ------------------------------------------------------------------------------------------------ Botellas guardadas
   const SQL_BOTELLA = `
     SELECT b.id, b.numero::text, b.cliente_nombre AS cliente, b.telefono, b.botella, b.nivel, b.mesa, b.guardada_en AS "guardadaEn", b.vence_el::text AS "venceEl",
