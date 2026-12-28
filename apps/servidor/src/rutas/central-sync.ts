@@ -10,6 +10,8 @@ import { crearToken } from "../sesion.js";
 import { soloEnLaNube } from "../solo-en-la-nube.js";
 import { avisarPendientes, canales, cerrarSinComunicacion } from "../incidentes.js";
 import { z } from "zod";
+import { Decimal } from "decimal.js";
+import { aplicarVale, consultarVale, esCodigoVale, reversarUsoVale } from "../vales-credito.js";
 import { pool, enTransaccion, ErrorNegocio } from "../db.js";
 import { aplicarFilas, aplicarKardex, conPuntoDeGuardado, modoSincronizacion } from "../sync/aplicar.js";
 
@@ -206,6 +208,40 @@ export async function rutasCentralSync(app: FastifyInstance) {
         WHERE sucursal_id = $1 AND estado = 'PENDIENTE' ORDER BY solicitado_en LIMIT 20`, [f.sucursalId])).rows;
     return { desde: f.desde, version, versionKardex, completo, cambios, componentes, certificado: cert.rows[0]?.huella ?? null, licencia,
       versionPrincipal: versionActual(), anulaciones };
+  });
+
+  // ---- Vales de crédito (boutique): el saldo lo lleva la central; cualquier sucursal los consulta y usa aquí ----
+  const empresaDeSucursal = async (sucursalId: string) => (await pool.query<{ e: string }>("SELECT empresa_id AS e FROM sucursales WHERE id = $1", [sucursalId])).rows[0]?.e;
+  app.get("/central/sync/vales/:codigo", async (req) => {
+    const { codigo } = z.object({ codigo: z.string().trim().min(4).max(20) }).parse(req.params);
+    const { sucursalId } = z.object({ sucursalId: uuid }).parse(req.query);
+    await verificarConexion(req, sucursalId);
+    const c = await pool.connect();
+    try {
+      const e = await empresaDeSucursal(sucursalId);
+      if (!e) throw new ErrorNegocio("Sucursal desconocida", 404);
+      if (!esCodigoVale(codigo)) throw new ErrorNegocio("Ese no es un código de vale", 400);
+      return await consultarVale(c, e, codigo);
+    } finally { c.release(); }
+  });
+  app.post("/central/sync/vales/usar", async (req) => {
+    const b = z.object({ sucursalId: uuid, codigo: z.string().trim().min(4).max(20), monto: z.string().regex(/^\d+(\.\d{1,2})?$/), ventaId: uuid }).parse(req.body);
+    await verificarConexion(req, b.sucursalId);
+    return enTransaccion(async (c) => {
+      const e = await empresaDeSucursal(b.sucursalId);
+      if (!e) throw new ErrorNegocio("Sucursal desconocida", 404);
+      if (!esCodigoVale(b.codigo)) throw new ErrorNegocio("Ese no es un código de vale", 400);
+      return aplicarVale(c, { empresaId: e, codigo: b.codigo, monto: new Decimal(b.monto), ventaId: b.ventaId, sucursalId: b.sucursalId });
+    });
+  });
+  app.post("/central/sync/vales/reversar", async (req) => {
+    const b = z.object({ sucursalId: uuid, codigo: z.string().trim().min(4).max(20), ventaId: uuid }).parse(req.body);
+    await verificarConexion(req, b.sucursalId);
+    await enTransaccion(async (c) => {
+      const e = await empresaDeSucursal(b.sucursalId);
+      if (e) await reversarUsoVale(c, { empresaId: e, codigo: b.codigo, ventaId: b.ventaId, sucursalId: b.sucursalId });
+    });
+    return { ok: true };
   });
 
   /** La sucursal avisa su versión y la de las apps del verificador que la consultan (se ve en Cajas y equipos › Versiones de los equipos). */
@@ -503,6 +539,7 @@ async function aplicarSubida(c: Pg, sucursalId: string, tabla: string, p: Payloa
     case "movimientos_caja":
     case "auditoria":
     case "cxc_movimientos":
+    case "vales_credito":
       (p.filas as Payload[]).forEach(propio);
       await aplicarFilas(c, tabla, p.filas, "insertar");
       return;

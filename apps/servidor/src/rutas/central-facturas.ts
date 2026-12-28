@@ -300,6 +300,7 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
     const b = z.object({
       motivo: z.string().trim().min(10, "Explique el motivo (mínimo 10 caracteres)").max(200),
       lineas: z.array(z.object({ linea: z.number().int().positive(), cantidad: z.string().regex(/^\d+(\.\d{1,3})?$/, "Cantidad inválida") })).min(1, "Indique qué se devuelve").max(200),
+      vale: z.boolean().optional(),
     }).parse(req.body);
     if (!tienePermiso(permisos(req), "venta.anular")) throw new ErrorNegocio("Una devolución requiere permiso de supervisor", 403);
     const v = await cargar(req, id);
@@ -311,7 +312,7 @@ export async function rutasCentralFacturas(app: FastifyInstance) {
       const t = await c.query<{ caja_id: string }>(
         `SELECT caja_id FROM turnos WHERE sucursal_id = $1 AND estado = 'ABIERTO' ORDER BY (caja_id = $2) DESC, abierto_en LIMIT 1`, [v.sucursal_id, v.caja_id]);
       if (!t.rowCount) throw new ErrorNegocio("No hay un turno abierto en la sucursal para registrar la devolución: abra una caja e intente de nuevo.", 409);
-      return devolverParcial(c, { cajaId: t.rows[0].caja_id, ventaId: id, usuarioId, supervisorId: usuarioId, motivo: b.motivo, lineas: b.lineas });
+      return devolverParcial(c, { cajaId: t.rows[0].caja_id, ventaId: id, usuarioId, supervisorId: usuarioId, motivo: b.motivo, lineas: b.lineas, vale: b.vale });
     });
   });
 

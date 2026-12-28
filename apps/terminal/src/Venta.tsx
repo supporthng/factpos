@@ -4,7 +4,7 @@ import { versionCliente } from "./version";
 import { modoInicial } from "./vista";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  cotizarCarrito, marcaEfectiva, indexarCatalogo, precioPara, ofertasPara, leerCodigoBalanza, ErrorCarrito, esNegocioDeMesas, tieneMesas,
+  cotizarCarrito, marcaEfectiva, indexarCatalogo, precioPara, ofertasPara, leerCodigoBalanza, ErrorCarrito, esNegocioDeMesas, tieneMesas, tieneModulo,
   type Catalogo, type ProductoCatalogo, type Cupon, type Cotizacion,
 } from "@factpos/compartido";
 import { Decimal } from "decimal.js";
@@ -973,6 +973,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
           items={lineas.map((l) => ({ presentacionId: l.prod.presentacionId, cantidad: l.cantidad, descuentoManual: l.descuentoManual, precioVariable: l.precioVariable, precioNuevo: l.precioCambiado, ...(l.series?.length ? { series: l.series } : {}) }))}
           aprobacionDescuento={lineas.some((l) => l.descuentoManual) ? aprobacion?.token : undefined}
           motivoDescuento={lineas.filter((l) => l.motivoDescuento).map((l) => `${l.prod.nombre}: ${l.motivoDescuento}`).join("; ") || undefined}
+          usaVales={tieneModulo("BOUTIQUE", config.tipoNegocio, config.modulosExtra)}
           metodo={metodo}
           notas={notas}
           tipo={tipoComp} onTipo={setTipoComp}
