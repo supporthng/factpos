@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { esCode128B, svgCode128 } from "@factpos/compartido";
 import { api } from "../api";
+import { imprimirHtml } from "../impresion";
 import { Aviso, Encabezado, useCatalogo, useDatos } from "../ui";
 
 /**
@@ -14,7 +16,7 @@ interface Noche {
   entraron: number; salieron: number; porTipo: { tipoEntradaId: string | null; nombre: string; cantidad: number; cobra: boolean }[];
 }
 interface Botella { id: string; numero: string; cliente: string; telefono: string | null; botella: string; nivel: string; mesa: string | null; venceEl: string; estado: string; notas: string | null; vencida: boolean }
-interface Reserva { id: string; numero: string; fecha: string; hora: string | null; mesa: string | null; nombre: string; telefono: string | null; personas: number; deposito: string; formaDeposito: string | null; consumoMinimo: string | null; botella: string | null; valeCodigo: string | null; valeSaldo: string | null; estado: string; notas: string | null }
+interface Reserva { id: string; numero: string; fecha: string; hora: string | null; mesa: string | null; nombre: string; telefono: string | null; personas: number; deposito: string; formaDeposito: string | null; consumoMinimo: string | null; botella: string | null; valeCodigo: string | null; valeSaldo: string | null; promotor: string | null; estado: string; notas: string | null }
 
 const num = (v: string) => Number(v.replace(/[^\d.]/g, "")) || 0;
 const fechaCorta = (iso: string) => { const [a, m, d] = iso.split("-"); return `${d}/${m}/${a}`; };
@@ -27,7 +29,7 @@ const whatsapp = (tel: string, texto: string) => {
 };
 
 export function Nocturno() {
-  const [pestana, setPestana] = useState<"puerta" | "botellas" | "reservas" | "comisiones" | "entradas">("puerta");
+  const [pestana, setPestana] = useState<"puerta" | "pulseras" | "botellas" | "reservas" | "promotores" | "comisiones" | "entradas">("puerta");
   const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" } | null>(null);
   const aviso: Aviso_ = (t, tipo = "ok") => setMsg({ t, tipo });
   return (
@@ -35,10 +37,12 @@ export function Nocturno() {
       <Encabezado titulo="Discoteca" descripcion="Abra la noche, cuente la puerta con su aforo, guarde las botellas que sobran y reciba reservas de mesa con depósito." />
       {msg && <Aviso texto={msg.t} tipo={msg.tipo} />}
       <div className="fila-acciones" style={{ marginBottom: 10 }}>
-        {([["puerta", "Puerta"], ["botellas", "Botellas guardadas"], ["reservas", "Reservas"], ["comisiones", "Comisiones"], ["entradas", "Tipos de entrada"]] as const).map(([id, t]) =>
+        {([["puerta", "Puerta"], ["pulseras", "Pulseras"], ["botellas", "Botellas guardadas"], ["reservas", "Reservas"], ["promotores", "Promotores"], ["comisiones", "Meseros"], ["entradas", "Tipos de entrada"]] as const).map(([id, t]) =>
           <button key={id} className={"boton" + (pestana === id ? " primario" : "")} onClick={() => { setPestana(id); setMsg(null); }}>{t}</button>)}
       </div>
       {pestana === "puerta" && <Puerta aviso={aviso} />}
+      {pestana === "pulseras" && <Pulseras aviso={aviso} />}
+      {pestana === "promotores" && <Promotores aviso={aviso} />}
       {pestana === "botellas" && <Botellas aviso={aviso} />}
       {pestana === "reservas" && <Reservas aviso={aviso} />}
       {pestana === "comisiones" && <Comisiones aviso={aviso} />}
@@ -260,7 +264,10 @@ function Reservas({ aviso }: { aviso: Aviso_ }) {
   const [buscar, setBuscar] = useState("");
   const lista = useDatos<Reserva[]>(`/central/nocturno/reservas${buscar.trim() ? `?buscar=${encodeURIComponent(buscar.trim())}` : ""}`);
   const [nueva, setNueva] = useState(false);
-  const vacio = { fecha: hoyRD(), hora: "", mesa: "", nombre: "", telefono: "", personas: "4", deposito: "", forma: "EFECTIVO", minimo: "", botella: "", notas: "" };
+  const vacio = { fecha: hoyRD(), hora: "", mesa: "", nombre: "", telefono: "", personas: "4", deposito: "", forma: "EFECTIVO", minimo: "", botella: "", notas: "", promotorId: "", cajaId: "" };
+  const promotores = useDatos<{ id: string; nombre: string; activo: boolean }[]>("/central/nocturno/promotores");
+  const cajas = useDatos<{ cajaId: string; caja: string; tipo?: string }[]>("/central/facturas/cajas-abiertas");
+  const cajasOk = (cajas.datos ?? []).filter((c) => c.tipo !== "FACTURACION");
   const [f, setF] = useState(vacio);
   const [guardando, setGuardando] = useState(false);
   const guardar = async () => {
@@ -269,7 +276,8 @@ function Reservas({ aviso }: { aviso: Aviso_ }) {
       const dep = num(f.deposito);
       const r = await api<{ numero: string; valeCodigo: string | null }>("/central/nocturno/reservas", { metodo: "POST", cuerpo: {
         fecha: f.fecha, hora: f.hora || null, mesa: f.mesa.trim() || null, nombre: f.nombre.trim(), telefono: f.telefono.trim() || null, personas: Math.max(1, Math.round(num(f.personas))),
-        deposito: dep.toFixed(2), ...(dep > 0 ? { formaDeposito: f.forma } : {}), ...(num(f.minimo) > 0 ? { consumoMinimo: num(f.minimo).toFixed(2) } : {}), botella: f.botella.trim() || null, notas: f.notas.trim() || null } });
+        deposito: dep.toFixed(2), ...(dep > 0 ? { formaDeposito: f.forma } : {}), ...(num(f.minimo) > 0 ? { consumoMinimo: num(f.minimo).toFixed(2) } : {}), botella: f.botella.trim() || null, notas: f.notas.trim() || null,
+        ...(f.promotorId ? { promotorId: f.promotorId } : {}), ...(dep > 0 && f.forma === "EFECTIVO" && (f.cajaId || cajasOk[0]) ? { cajaId: f.cajaId || cajasOk[0].cajaId } : {}) } });
       aviso(`Reserva #${r.numero} guardada.${r.valeCodigo ? ` Código del depósito: ${r.valeCodigo}` : ""}`); setNueva(false); setF(vacio); void lista.recargar();
     } catch (e) { aviso((e as Error).message, "error"); }
     setGuardando(false);
@@ -298,6 +306,10 @@ function Reservas({ aviso }: { aviso: Aviso_ }) {
             <label className="campo"><span>Depósito (RD$)</span><input className="numero" inputMode="decimal" value={f.deposito} onChange={(e) => setF({ ...f, deposito: e.target.value.replace(/[^\d.]/g, "") })} /></label>
             {num(f.deposito) > 0 && <label className="campo"><span>Cómo pagó el depósito</span>
               <select value={f.forma} onChange={(e) => setF({ ...f, forma: e.target.value })}><option value="EFECTIVO">Efectivo</option><option value="TARJETA">Tarjeta</option><option value="TRANSFERENCIA">Transferencia</option><option value="OTRO">Otro</option></select></label>}
+            {num(f.deposito) > 0 && f.forma === "EFECTIVO" && cajasOk.length > 0 && <label className="campo"><span>Entra a la gaveta de</span>
+              <select value={f.cajaId || cajasOk[0].cajaId} onChange={(e) => setF({ ...f, cajaId: e.target.value })}>{cajasOk.map((c) => <option key={c.cajaId} value={c.cajaId}>{c.caja}</option>)}</select></label>}
+            {(promotores.datos ?? []).some((p) => p.activo) && <label className="campo"><span>Promotor (opcional)</span>
+              <select value={f.promotorId} onChange={(e) => setF({ ...f, promotorId: e.target.value })}><option value="">Sin promotor</option>{(promotores.datos ?? []).filter((p) => p.activo).map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>}
             <label className="campo"><span>Consumo mínimo (RD$)</span><input className="numero" inputMode="decimal" value={f.minimo} onChange={(e) => setF({ ...f, minimo: e.target.value.replace(/[^\d.]/g, "") })} /></label>
             <label className="campo"><span>Botella o paquete pedido</span><input value={f.botella} maxLength={120} onChange={(e) => setF({ ...f, botella: e.target.value })} /></label>
           </div>
@@ -316,6 +328,7 @@ function Reservas({ aviso }: { aviso: Aviso_ }) {
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b>#{r.numero} · {r.nombre}</b><span className="suave pequeno">{fechaCorta(r.fecha)}{r.hora ? ` · ${r.hora}` : ""}</span></div>
             <div>{r.mesa ? `Mesa ${r.mesa} · ` : ""}{r.personas} {r.personas === 1 ? "persona" : "personas"} · <b>{ETQ[r.estado]}</b></div>
             {r.botella && <div className="pequeno">Botella: {r.botella}</div>}
+            {r.promotor && <div className="pequeno">Promotor: {r.promotor}</div>}
             {Number(r.deposito) > 0 && <div className="pequeno">Depósito: <b>{dinero(r.deposito)}</b> ({r.formaDeposito?.toLowerCase()})</div>}
             {r.valeCodigo && <div className="pequeno">Código del depósito: <b style={{ letterSpacing: 1 }}>{r.valeCodigo}</b> · {Number(r.valeSaldo ?? 0) < Number(r.deposito) ? <span>ya usado, queda {dinero(r.valeSaldo ?? 0)}</span> : "sin usar"}</div>}
             {r.consumoMinimo && <div className="pequeno">Consumo mínimo: <b>{dinero(r.consumoMinimo)}</b></div>}
@@ -441,6 +454,155 @@ function Comisiones({ aviso }: { aviso: Aviso_ }) {
           <p className="suave pequeno" style={{ marginBottom: 0 }}>Se calcula sobre lo que cada mesero puso en las cuentas ya cobradas (cantidad × precio, antes de propina). No cuentan los productos anulados o de cortesía ni las ventas devueltas con nota de crédito.</p>
         </div>
       )}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------------------------ Pulseras de consumo
+interface Pulsera { id: string; numero: string; codigo: string; cliente: string | null; cargado: string; saldo: string | null; venceEn: string | null; vigente: boolean }
+
+/** Pulsera: etiqueta de 50 × 30 mm con el código de barras del vale. Con ese código se paga en la caja (campo del vale). */
+async function imprimirPulsera(p: { numero: string; codigo: string; cliente: string | null }) {
+  const barras = esCode128B(p.codigo) ? svgCode128(p.codigo, 1, 36).replace(/width="\d+" height="\d+"/, 'width="100%" height="36"') : "";
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  await imprimirHtml(`<!doctype html><html><head><meta charset="utf-8"><style>@page{size:50mm 30mm;margin:1mm}body{font:10px Arial,sans-serif;margin:0;text-align:center}.n{font-size:16px;font-weight:700}</style></head><body>
+    <div class="n">Pulsera #${p.numero}</div>${p.cliente ? `<div>${esc(p.cliente.slice(0, 26))}</div>` : ""}${barras}<div style="letter-spacing:1px">${p.codigo}</div></body></html>`);
+}
+
+function Pulseras({ aviso }: { aviso: Aviso_ }) {
+  const [buscar, setBuscar] = useState("");
+  const lista = useDatos<Pulsera[]>(`/central/nocturno/pulseras${buscar.trim() ? `?buscar=${encodeURIComponent(buscar.trim())}` : ""}`);
+  const cajas = useDatos<{ cajaId: string; caja: string; tipo?: string }[]>("/central/facturas/cajas-abiertas");
+  const cajasOk = (cajas.datos ?? []).filter((c) => c.tipo !== "FACTURACION");
+  const [nueva, setNueva] = useState(false);
+  const [recargando, setRecargando] = useState<Pulsera | null>(null);
+  const [f, setF] = useState({ cliente: "", monto: "", forma: "EFECTIVO", cajaId: "" });
+  const [guardando, setGuardando] = useState(false);
+  const caja = f.cajaId || cajasOk[0]?.cajaId || "";
+  const cuerpoPago = () => ({ monto: num(f.monto).toFixed(2), formaPago: f.forma, ...(f.forma === "EFECTIVO" && caja ? { cajaId: caja } : {}) });
+  const crear = async () => {
+    setGuardando(true);
+    try {
+      const r = await api<{ numero: string; codigo: string }>("/central/nocturno/pulseras", { metodo: "POST", cuerpo: { ...cuerpoPago(), clienteNombre: f.cliente.trim() || null } });
+      aviso(`Pulsera #${r.numero} creada con RD$ ${num(f.monto).toFixed(2)}. Código ${r.codigo}.`);
+      void imprimirPulsera({ numero: r.numero, codigo: r.codigo, cliente: f.cliente.trim() || null }).catch(() => {});
+      setNueva(false); setF({ cliente: "", monto: "", forma: "EFECTIVO", cajaId: "" }); void lista.recargar();
+    } catch (e) { aviso((e as Error).message, "error"); }
+    setGuardando(false);
+  };
+  const recargar = async () => {
+    if (!recargando) return;
+    setGuardando(true);
+    try {
+      const r = await api<{ saldo: string }>(`/central/nocturno/pulseras/${recargando.id}/recargar`, { metodo: "POST", cuerpo: cuerpoPago() });
+      aviso(`Pulsera #${recargando.numero} recargada: saldo RD$ ${Number(r.saldo).toFixed(2)}.`);
+      setRecargando(null); setF({ cliente: "", monto: "", forma: "EFECTIVO", cajaId: "" }); void lista.recargar();
+    } catch (e) { aviso((e as Error).message, "error"); }
+    setGuardando(false);
+  };
+  const formaYCaja = (
+    <>
+      <label className="campo"><span>Monto (RD$)</span><input className="numero" inputMode="decimal" autoFocus value={f.monto} onChange={(e) => setF({ ...f, monto: e.target.value.replace(/[^\d.]/g, "") })} /></label>
+      <label className="campo"><span>Pagó con</span>
+        <select value={f.forma} onChange={(e) => setF({ ...f, forma: e.target.value })}><option value="EFECTIVO">Efectivo</option><option value="TARJETA">Tarjeta</option><option value="TRANSFERENCIA">Transferencia</option></select></label>
+      {f.forma === "EFECTIVO" && cajasOk.length > 0 && <label className="campo"><span>Entra a la gaveta de</span>
+        <select value={caja} onChange={(e) => setF({ ...f, cajaId: e.target.value })}>{cajasOk.map((c) => <option key={c.cajaId} value={c.cajaId}>{c.caja}</option>)}</select></label>}
+      {f.forma === "EFECTIVO" && cajasOk.length === 0 && <p className="texto-error pequeno">No hay una caja abierta: el efectivo no quedará anotado en ninguna gaveta.</p>}
+    </>
+  );
+  return (
+    <>
+      <div className="fila-acciones" style={{ marginBottom: 10 }}>
+        <button className="boton primario" onClick={() => { setNueva(!nueva); setRecargando(null); }}>Nueva pulsera</button>
+        <input style={{ maxWidth: 260 }} placeholder="Buscar por cliente, número o código" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+      </div>
+      <Aviso texto={lista.error} />
+      {(nueva || recargando) && (
+        <div className="panel" style={{ marginBottom: 12, maxWidth: 460 }}>
+          <h3 style={{ marginTop: 0 }}>{recargando ? `Recargar pulsera #${recargando.numero}${recargando.cliente ? ` · ${recargando.cliente}` : ""}` : "Nueva pulsera"}</h3>
+          {nueva && <label className="campo"><span>Cliente (opcional)</span><input value={f.cliente} maxLength={80} onChange={(e) => setF({ ...f, cliente: e.target.value })} /></label>}
+          {formaYCaja}
+          <p className="suave pequeno">La pulsera es un saldo prepagado: en la caja se paga escribiendo o escaneando su código en el campo del vale. Vale hasta 2 días después de la última carga.</p>
+          <div className="fila-acciones">
+            <button className="boton primario" disabled={guardando || !(num(f.monto) > 0)} onClick={() => void (recargando ? recargar() : crear())}>{guardando ? "Guardando…" : recargando ? "Recargar" : "Crear e imprimir"}</button>
+            <button className="boton" onClick={() => { setNueva(false); setRecargando(null); }}>Cancelar</button>
+          </div>
+        </div>
+      )}
+      {!(lista.datos ?? []).length && !lista.cargando && <p className="suave">Todavía no hay pulseras.</p>}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(290px,1fr))", gap: 10 }}>
+        {(lista.datos ?? []).map((p) => (
+          <div key={p.id} className="tarjeta" style={{ margin: 0, opacity: p.vigente ? 1 : 0.65 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b>#{p.numero}{p.cliente ? ` · ${p.cliente}` : ""}</b><span className="suave pequeno" style={{ letterSpacing: 1 }}>{p.codigo}</span></div>
+            <div>Saldo: <b>{p.saldo !== null ? dinero(p.saldo) : "sin conexión"}</b> <span className="suave pequeno">· cargado {dinero(p.cargado)}</span></div>
+            {p.venceEn && <div className={p.vigente ? "suave pequeno" : "texto-error pequeno"}>{p.vigente ? "Vale hasta " : "Venció el "}{fechaCorta(p.venceEn)}</div>}
+            <div className="fila-acciones" style={{ marginTop: 6 }}>
+              <button className="boton primario" onClick={() => { setRecargando(p); setNueva(false); setF({ cliente: "", monto: "", forma: "EFECTIVO", cajaId: "" }); }}>Recargar</button>
+              <button className="boton" onClick={() => void imprimirPulsera(p).catch((e) => aviso((e as Error).message, "error"))}>Imprimir</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------------------------ Promotores
+function Promotores({ aviso }: { aviso: Aviso_ }) {
+  const lista = useDatos<{ id: string; nombre: string; telefono: string | null; comisionMesa: string; activo: boolean }[]>("/central/nocturno/promotores");
+  const [desde, setDesde] = useState(hoyRD().slice(0, 8) + "01");
+  const [hasta, setHasta] = useState(hoyRD());
+  const rep = useDatos<{ promotores: { id: string; nombre: string; comisionMesa: string; mesas: number; personas: number; comision: string }[]; totalMesas: number; totalComision: string }>(
+    `/central/nocturno/promotores/reporte?desde=${desde}&hasta=${hasta}`);
+  const [nuevo, setNuevo] = useState(false);
+  const [f, setF] = useState({ nombre: "", telefono: "", comision: "" });
+  const crear = async () => {
+    try { await api("/central/nocturno/promotores", { metodo: "POST", cuerpo: { nombre: f.nombre.trim(), telefono: f.telefono.trim() || null, comisionMesa: num(f.comision).toFixed(2) } }); setNuevo(false); setF({ nombre: "", telefono: "", comision: "" }); aviso("Promotor creado."); void lista.recargar(); }
+    catch (e) { aviso((e as Error).message, "error"); }
+  };
+  const alternar = async (p: { id: string; nombre: string; telefono: string | null; comisionMesa: string; activo: boolean }) => {
+    try { await api(`/central/nocturno/promotores/${p.id}`, { metodo: "PUT", cuerpo: { nombre: p.nombre, telefono: p.telefono, comisionMesa: p.comisionMesa, activo: !p.activo } }); void lista.recargar(); }
+    catch (e) { aviso((e as Error).message, "error"); }
+  };
+  return (
+    <>
+      <div className="fila-acciones" style={{ marginBottom: 10 }}><button className="boton primario" onClick={() => setNuevo(!nuevo)}>Nuevo promotor</button></div>
+      <Aviso texto={lista.error} />
+      {nuevo && (
+        <div className="panel" style={{ marginBottom: 12, maxWidth: 560 }}>
+          <div className="dos-col">
+            <label className="campo"><span>Nombre</span><input value={f.nombre} maxLength={80} onChange={(e) => setF({ ...f, nombre: e.target.value })} /></label>
+            <label className="campo"><span>Teléfono</span><input inputMode="tel" value={f.telefono} maxLength={30} onChange={(e) => setF({ ...f, telefono: e.target.value })} /></label>
+            <label className="campo"><span>Gana por cada mesa que llega (RD$)</span><input className="numero" inputMode="decimal" value={f.comision} onChange={(e) => setF({ ...f, comision: e.target.value.replace(/[^\d.]/g, "") })} /></label>
+          </div>
+          <div className="fila-acciones"><button className="boton primario" disabled={f.nombre.trim().length < 2} onClick={() => void crear()}>Crear promotor</button><button className="boton" onClick={() => setNuevo(false)}>Cancelar</button></div>
+        </div>
+      )}
+      <div className="panel" style={{ marginBottom: 12 }}>
+        {!(lista.datos ?? []).length && !lista.cargando && <p className="suave">Todavía no hay promotores. Al crear una reserva puede asignarle uno.</p>}
+        {(lista.datos ?? []).map((p) => (
+          <div key={p.id} className="tarjeta" style={{ marginBottom: 8, opacity: p.activo ? 1 : 0.6, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+            <span><b>{p.nombre}</b> <span className="suave">· {dinero(p.comisionMesa)} por mesa{p.telefono ? ` · ${p.telefono}` : ""}</span></span>
+            <button className="boton" onClick={() => void alternar(p)}>{p.activo ? "Desactivar" : "Activar"}</button>
+          </div>
+        ))}
+      </div>
+      <div className="panel">
+        <h4 style={{ marginTop: 0 }}>Mesas que llegaron</h4>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
+          <label className="campo" style={{ margin: 0 }}><span>Desde</span><input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
+          <label className="campo" style={{ margin: 0 }}><span>Hasta</span><input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
+        </div>
+        <Aviso texto={rep.error} />
+        {rep.datos && !rep.datos.promotores.length && <p className="suave">No hay mesas con promotor marcadas «Llegó» en ese rango.</p>}
+        {(rep.datos?.promotores ?? []).map((p) => (
+          <div key={p.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", borderBottom: "1px solid var(--borde, #eee)", padding: "6px 0" }}>
+            <span><b>{p.nombre}</b> <span className="suave pequeno">· {p.mesas} {p.mesas === 1 ? "mesa" : "mesas"} · {p.personas} personas · {dinero(p.comisionMesa)} c/u</span></span><b>{dinero(p.comision)}</b>
+          </div>
+        ))}
+        {!!rep.datos?.promotores.length && <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 8 }}><span>{rep.datos.totalMesas} mesas</span><b>Total {dinero(rep.datos.totalComision)}</b></div>}
+        <p className="suave pequeno" style={{ marginBottom: 0 }}>Cuenta las reservas marcadas «Llegó» con ese promotor, por la fecha de la reserva.</p>
+      </div>
     </>
   );
 }

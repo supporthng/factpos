@@ -44,4 +44,15 @@ describe("módulo de discoteca (NOCTURNO)", () => {
     expect(r).toContain("venta_origen_id = v.id");
     expect(leer("../../../db/migrations/0199_nocturno_comisiones.sql")).toContain("comision_mesero_pct");
   });
+
+  it("pulseras: vale recargable (también en la central), efectivo a la gaveta, y promotores por mesa que llegó", () => {
+    const r = leer("./rutas/central-nocturno.ts");
+    expect(r).toContain("/central/nocturno/pulseras/:id/recargar");
+    expect(r).toContain("recargarValeRed");
+    expect(r).toContain("INSERT INTO movimientos_caja");
+    expect(r).toContain("r.estado = 'LLEGO'");
+    expect(leer("./rutas/central-sync.ts")).toContain("/central/sync/vales/recargar");
+    expect(leer("./aplicacion.ts")).toContain("recargar|VAL-");
+    expect(leer("../../../db/migrations/0200_nocturno_pulseras_promotores.sql")).toContain("tr_disco_recargas_inmutable");
+  });
 });
