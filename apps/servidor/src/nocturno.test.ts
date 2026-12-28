@@ -36,4 +36,12 @@ describe("módulo de discoteca (NOCTURNO)", () => {
     expect(leer("./vales-credito.ts")).toContain('tieneModulo("NOCTURNO", r.t, r.m)');
     expect(leer("../../terminal/src/Venta.tsx")).toContain('tieneModulo("NOCTURNO", config.tipoNegocio, config.modulosExtra)');
   });
+
+  it("la comisión de meseros se calcula al consultar, sin contar lo anulado ni lo devuelto", () => {
+    const r = leer("./rutas/central-nocturno.ts");
+    expect(r).toContain("/central/nocturno/comisiones");
+    expect(r).toContain("NOT cl.anulada");
+    expect(r).toContain("venta_origen_id = v.id");
+    expect(leer("../../../db/migrations/0199_nocturno_comisiones.sql")).toContain("comision_mesero_pct");
+  });
 });

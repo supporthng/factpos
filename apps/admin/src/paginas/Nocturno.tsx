@@ -27,7 +27,7 @@ const whatsapp = (tel: string, texto: string) => {
 };
 
 export function Nocturno() {
-  const [pestana, setPestana] = useState<"puerta" | "botellas" | "reservas" | "entradas">("puerta");
+  const [pestana, setPestana] = useState<"puerta" | "botellas" | "reservas" | "comisiones" | "entradas">("puerta");
   const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" } | null>(null);
   const aviso: Aviso_ = (t, tipo = "ok") => setMsg({ t, tipo });
   return (
@@ -35,12 +35,13 @@ export function Nocturno() {
       <Encabezado titulo="Discoteca" descripcion="Abra la noche, cuente la puerta con su aforo, guarde las botellas que sobran y reciba reservas de mesa con depósito." />
       {msg && <Aviso texto={msg.t} tipo={msg.tipo} />}
       <div className="fila-acciones" style={{ marginBottom: 10 }}>
-        {([["puerta", "Puerta"], ["botellas", "Botellas guardadas"], ["reservas", "Reservas"], ["entradas", "Tipos de entrada"]] as const).map(([id, t]) =>
+        {([["puerta", "Puerta"], ["botellas", "Botellas guardadas"], ["reservas", "Reservas"], ["comisiones", "Comisiones"], ["entradas", "Tipos de entrada"]] as const).map(([id, t]) =>
           <button key={id} className={"boton" + (pestana === id ? " primario" : "")} onClick={() => { setPestana(id); setMsg(null); }}>{t}</button>)}
       </div>
       {pestana === "puerta" && <Puerta aviso={aviso} />}
       {pestana === "botellas" && <Botellas aviso={aviso} />}
       {pestana === "reservas" && <Reservas aviso={aviso} />}
+      {pestana === "comisiones" && <Comisiones aviso={aviso} />}
       {pestana === "entradas" && <Entradas aviso={aviso} />}
     </>
   );
@@ -392,6 +393,54 @@ function Entradas({ aviso }: { aviso: Aviso_ }) {
           </div>
         ))}
       </div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------------------------ Comisiones de meseros
+function Comisiones({ aviso }: { aviso: Aviso_ }) {
+  const { sucursales } = useCatalogo();
+  const [sucursalId, setSucursalId] = useState(sucursales[0]?.id ?? "");
+  const [nocheId, setNocheId] = useState("");
+  const noches = useDatos<Noche[]>(`/central/nocturno/noches${sucursalId ? `?sucursalId=${sucursalId}` : ""}`);
+  const r = useDatos<{ pct: number; noche: { id: string; nombre: string; estado: string } | null; meseros: { usuarioId: string; nombre: string; ventas: string; cuentas: number; comision: string }[]; totalVentas: string; totalComision: string }>(
+    `/central/nocturno/comisiones?${sucursalId ? `sucursalId=${sucursalId}&` : ""}${nocheId ? `nocheId=${nocheId}` : ""}`);
+  const [pct, setPct] = useState<string | null>(null);
+  const guardarPct = async () => {
+    try { await api("/central/nocturno/comisiones", { metodo: "PUT", cuerpo: { meseroPct: num(pct ?? "0") } }); aviso("Porcentaje guardado."); setPct(null); void r.recargar(); }
+    catch (e) { aviso((e as Error).message, "error"); }
+  };
+  const d = r.datos;
+  return (
+    <>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end", marginBottom: 10 }}>
+        {sucursales.length > 1 && <label className="campo" style={{ margin: 0 }}><span>Sucursal</span>
+          <select value={sucursalId} onChange={(e) => { setSucursalId(e.target.value); setNocheId(""); }}>{sucursales.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}</select></label>}
+        <label className="campo" style={{ margin: 0 }}><span>Noche</span>
+          <select value={nocheId} onChange={(e) => setNocheId(e.target.value)}>
+            <option value="">La más reciente</option>
+            {(noches.datos ?? []).map((n) => <option key={n.id} value={n.id}>{n.nombre} · {fechaCorta(n.abiertoEn.slice(0, 10))}{n.estado === "ABIERTO" ? " (abierta)" : ""}</option>)}
+          </select></label>
+        <label className="campo" style={{ margin: 0 }}><span>Comisión del mesero (%)</span>
+          <input className="numero" style={{ width: 90 }} inputMode="decimal" value={pct ?? String(d?.pct ?? 0)} onChange={(e) => setPct(e.target.value.replace(/[^\d.]/g, ""))} /></label>
+        {pct !== null && <button className="boton primario" onClick={() => void guardarPct()}>Guardar %</button>}
+      </div>
+      <Aviso texto={r.error} />
+      {d && !d.noche && <p className="suave">Todavía no hay noches. Abra una en «Puerta».</p>}
+      {d?.noche && (
+        <div className="panel">
+          <h4 style={{ marginTop: 0 }}>{d.noche.nombre} {d.noche.estado === "ABIERTO" && <span className="suave pequeno">· sigue abierta, el cálculo crece con las cuentas que se cobren</span>}</h4>
+          {!d.meseros.length && <p className="suave">Todavía no hay cuentas cobradas en esta noche.</p>}
+          {d.meseros.map((m) => (
+            <div key={m.usuarioId} style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", borderBottom: "1px solid var(--borde, #eee)", padding: "6px 0" }}>
+              <span><b>{m.nombre}</b> <span className="suave pequeno">· {m.cuentas} {m.cuentas === 1 ? "cuenta" : "cuentas"} · vendió {dinero(m.ventas)}</span></span>
+              <b>{dinero(m.comision)}</b>
+            </div>
+          ))}
+          {d.meseros.length > 0 && <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 8 }}><span>Total vendido {dinero(d.totalVentas)}</span><b>Comisiones {dinero(d.totalComision)}</b></div>}
+          <p className="suave pequeno" style={{ marginBottom: 0 }}>Se calcula sobre lo que cada mesero puso en las cuentas ya cobradas (cantidad × precio, antes de propina). No cuentan los productos anulados o de cortesía ni las ventas devueltas con nota de crédito.</p>
+        </div>
+      )}
     </>
   );
 }
