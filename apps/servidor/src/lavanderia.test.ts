@@ -64,4 +64,12 @@ describe("módulo de lavandería", () => {
     expect(p).toContain("imprimirEtiquetas");
     expect(p).toContain("Sin recoger hace");
   });
+
+  it("precio de lista en servicios, total estimado y abono al recibir", () => {
+    const r = leer("./rutas/central-lavanderia.ts");
+    expect(r).toContain("totalEstimado");
+    const p = leer("../../admin/src/paginas/Lavanderia.tsx");
+    expect(p).toContain("Abono hoy (opcional)");
+    expect(p).toContain("Total estimado");
+  });
 });

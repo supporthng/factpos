@@ -35,9 +35,13 @@ export async function rutasLavanderia(app: FastifyInstance) {
   };
 
   // ------------------------------------------------------------------------------------------------ Servicios
+  /** Precio de lista (el predeterminado de la empresa) de un servicio: solo orientativo, la factura cotiza con las reglas normales */
+  const SQL_PRECIO = `(SELECT x.precio::text FROM precios x JOIN listas_precio l ON l.id = x.lista_precio_id AND l.es_predeterminada
+                        WHERE x.presentacion_id = sv.presentacion_id AND x.activo ORDER BY x.sucursal_id NULLS FIRST LIMIT 1)`;
   app.get("/central/lavanderia/servicios", async (req) =>
     (await pool.query(
-      `SELECT id, nombre, unidad, presentacion_id AS "presentacionId", dias_entrega AS "diasEntrega", activo FROM lavanderia_servicios WHERE empresa_id = $1 ORDER BY activo DESC, nombre`,
+      `SELECT sv.id, sv.nombre, sv.unidad, sv.presentacion_id AS "presentacionId", sv.dias_entrega AS "diasEntrega", sv.activo, ${SQL_PRECIO} AS precio
+         FROM lavanderia_servicios sv WHERE sv.empresa_id = $1 ORDER BY sv.activo DESC, sv.nombre`,
       [empresaDe(req)])).rows);
   const Servicio = z.object({
     nombre: z.string().trim().min(2, "Escriba el nombre del servicio").max(80), unidad: z.enum(UNIDADES).default("PRENDA"),
@@ -83,7 +87,17 @@ export async function rutasLavanderia(app: FastifyInstance) {
                       WHEN 'HOY' THEN o.entrada_en >= (now() AT TIME ZONE 'America/Santo_Domingo')::date::timestamp AT TIME ZONE 'America/Santo_Domingo' ELSE TRUE END)
          AND ($5::text IS NULL OR o.numero::text = $5 OR o.cliente_nombre ILIKE '%' || $5 || '%' OR o.telefono ILIKE '%' || $5 || '%')
         ORDER BY o.prometida_para, o.entrada_en DESC LIMIT 300`, [empresaDe(req), sucursalesDe(req), sucursalId ?? null, estado, buscar || null]);
-    return r.rows;
+    // Total estimado con el precio de lista (la factura final cotiza con las reglas normales, ofertas y ITBIS incluidos)
+    const ids = [...new Set(r.rows.flatMap((o: { lineas: { presentacionId: string }[] }) => o.lineas.map((l) => l.presentacionId)))];
+    const precios = new Map<string, number>();
+    if (ids.length) {
+      for (const f of (await pool.query<{ id: string; precio: string | null }>(
+        `SELECT pr.id, (SELECT x.precio::text FROM precios x JOIN listas_precio l ON l.id = x.lista_precio_id AND l.es_predeterminada
+                         WHERE x.presentacion_id = pr.id AND x.activo ORDER BY x.sucursal_id NULLS FIRST LIMIT 1) AS precio
+           FROM presentaciones pr WHERE pr.id = ANY($1::uuid[])`, [ids])).rows) if (f.precio) precios.set(f.id, Number(f.precio));
+    }
+    return r.rows.map((o: { lineas: { presentacionId: string; cantidad: number }[] }) => ({
+      ...o, totalEstimado: o.lineas.every((l) => precios.has(l.presentacionId)) ? o.lineas.reduce((a, l) => a + (precios.get(l.presentacionId) ?? 0) * l.cantidad, 0).toFixed(2) : null }));
   });
   app.post("/central/lavanderia/ordenes", async (req, rep) => {
     const b = z.object({

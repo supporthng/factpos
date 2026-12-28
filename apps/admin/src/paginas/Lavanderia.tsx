@@ -14,9 +14,9 @@ type Estado = "RECIBIDO" | "EN_PROCESO" | "LISTO" | "ENTREGADO" | "CANCELADO";
 interface Linea { servicioId: string; servicio: string; unidad: "PRENDA" | "LIBRA" | "KILO"; presentacionId: string; cantidad: number }
 interface Orden {
   id: string; numero: string; estado: Estado; cliente: string; telefono: string | null; lineas: Linea[]; prendas: number; notas: string | null; ventaId: string | null;
-  abonado: string; enCaja: boolean; prometidaPara: string; sucursalId: string; clienteDatos: ClienteB | null; entradaEn: string; listoEn: string | null;
+  abonado: string; enCaja: boolean; totalEstimado: string | null; prometidaPara: string; sucursalId: string; clienteDatos: ClienteB | null; entradaEn: string; listoEn: string | null;
 }
-interface Servicio { id: string; nombre: string; unidad: "PRENDA" | "LIBRA" | "KILO"; presentacionId: string; diasEntrega: number; activo: boolean }
+interface Servicio { id: string; nombre: string; unidad: "PRENDA" | "LIBRA" | "KILO"; presentacionId: string; diasEntrega: number; activo: boolean; precio: string | null }
 const UNIDAD: Record<string, [string, string]> = { PRENDA: ["prenda", "prendas"], LIBRA: ["libra", "libras"], KILO: ["kilo", "kilos"] };
 const cant = (l: { cantidad: number; unidad: string }) => `${l.cantidad} ${UNIDAD[l.unidad]?.[l.cantidad === 1 ? 0 : 1] ?? l.unidad}`;
 const num = (v: string) => Number(v.replace(/[^\d.]/g, "")) || 0;
@@ -57,6 +57,7 @@ async function imprimirTicket(o: Orden) {
     <div><b>${esc(o.cliente)}</b>${o.telefono ? ` · ${esc(o.telefono)}` : ""}</div>
     <div>Recibida: ${fechaCorta(o.entradaEn.slice(0, 10))}</div><div>Entrega prometida: <b>${fechaCorta(o.prometidaPara)}</b></div>
     <ul>${o.lineas.map((l) => `<li>${esc(l.servicio)} · ${cant(l)}</li>`).join("")}</ul>
+    ${o.totalEstimado ? `<div>Total estimado: <b>RD$ ${Number(o.totalEstimado).toFixed(2)}</b></div>` : ""}${Number(o.abonado) > 0 ? `<div>Abonado: <b>RD$ ${Number(o.abonado).toFixed(2)}</b>${o.totalEstimado ? ` · Resta: <b>RD$ ${Math.max(0, Number(o.totalEstimado) - Number(o.abonado)).toFixed(2)}</b>` : ""}</div>` : ""}
     ${o.prendas ? `<div>Piezas recibidas: <b>${o.prendas}</b></div>` : ""}${o.notas ? `<div>Nota: ${esc(o.notas)}</div>` : ""}
     <div style="margin-top:6px">${barras}</div><div class="c">${codigo}</div>
     <p class="s">Presente este ticket para retirar su ropa. Verifique sus prendas al recibirlas.</p></body></html>`);
@@ -135,6 +136,7 @@ function Trabajos({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => void
                     {o.prendas > 0 && <p className="pequeno" style={{ margin: "0 0 4px" }}>Piezas recibidas: <b>{o.prendas}</b></p>}
                     {o.notas && <p className="suave pequeno" style={{ margin: "0 0 6px" }}>{o.notas}</p>}
                     {o.estado === "LISTO" && diasLista(o) >= 3 && <p className="texto-error pequeno" style={{ margin: "0 0 6px" }}>Sin recoger hace {diasLista(o)} días</p>}
+                    {o.totalEstimado && <p className="pequeno" style={{ margin: "0 0 4px" }}>Total estimado: <b>{dinero(o.totalEstimado)}</b>{Number(o.abonado) > 0 && <> · Resta: <b>{dinero(Math.max(0, Number(o.totalEstimado) - Number(o.abonado)))}</b></>}</p>}
                     {Number(o.abonado) > 0 && <p className="pequeno" style={{ margin: "0 0 6px" }}>Abonado: <b>{dinero(o.abonado)}</b>{o.enCaja ? " · ya está en caja para cobrarse" : ""}</p>}
                     <div className="fila-acciones" style={{ flexWrap: "wrap" }}>
                       {o.estado === "RECIBIDO" && <button className="boton primario" onClick={() => void actuar(`/central/lavanderia/ordenes/${o.id}/estado`, { estado: "EN_PROCESO" })}>Empezar</button>}
@@ -176,7 +178,10 @@ function NuevaOrden({ onCerrar, onCreada }: { onCerrar: () => void; onCreada: (o
   const [sucursalId, setSucursalId] = useState(sucursales[0]?.id ?? "");
   const [msg, setMsg] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const [abono, setAbono] = useState("");
+  const [formaAbono, setFormaAbono] = useState("EFECTIVO");
   const activos = (servicios.datos ?? []).filter((s) => s.activo);
+  const totalVivo = activos.reduce((a, s) => a + (s.precio ? Number(s.precio) * num(elegidos[s.id] ?? "") : 0), 0);
   const crear = async () => {
     const sel = activos.filter((s) => num(elegidos[s.id] ?? "") > 0);
     if (cliente.trim().length < 2) return setMsg("Escriba el nombre del cliente.");
@@ -187,6 +192,10 @@ function NuevaOrden({ onCerrar, onCreada }: { onCerrar: () => void; onCreada: (o
         clienteNombre: cliente.trim(), telefono: telefono.trim() || null, servicios: sel.map((s) => ({ servicioId: s.id, cantidad: num(elegidos[s.id]) })),
         prendas: Math.round(num(prendas)), ...(prometida ? { prometidaPara: prometida } : {}), notas: notas.trim() || null, ...(sucursalId ? { sucursalId } : {}),
       } });
+      if (num(abono) > 0) {
+        try { await api(`/central/lavanderia/ordenes/${r.id}/abonos`, { metodo: "POST", cuerpo: { monto: num(abono).toFixed(2), formaPago: formaAbono } }); }
+        catch (e) { setMsg(`La orden #${r.numero} se creó, pero el abono no se pudo guardar: ${(e as Error).message}`); }
+      }
       const lista = await api<Orden[]>(`/central/lavanderia/ordenes?estado=ACTIVAS&buscar=${r.numero}`);
       const o = lista.find((x) => x.id === r.id);
       if (o) void imprimirTicket(o).catch(() => {});
@@ -210,12 +219,18 @@ function NuevaOrden({ onCerrar, onCreada }: { onCerrar: () => void; onCreada: (o
         {activos.map((s) => (
           <label key={s.id} className="en-linea" style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4 }}>
             <input className="numero" style={{ width: 80 }} inputMode="decimal" placeholder="0" value={elegidos[s.id] ?? ""} onChange={(e) => setElegidos({ ...elegidos, [s.id]: e.target.value.replace(/[^\d.]/g, "") })} />
-            <span>{s.nombre} <span className="suave">· {UNIDAD[s.unidad][1]} · entrega en {s.diasEntrega} {s.diasEntrega === 1 ? "día" : "días"}</span></span>
+            <span>{s.nombre} <span className="suave">· {s.precio ? `RD$ ${Number(s.precio).toFixed(2)} por ${UNIDAD[s.unidad][0]} · ` : ""}{UNIDAD[s.unidad][1]} · entrega en {s.diasEntrega} {s.diasEntrega === 1 ? "día" : "días"}</span></span>
           </label>
         ))}
         <div className="dos-col">
           <label className="campo"><span>Piezas recibidas (para contarlas al entregar)</span><input className="numero" inputMode="numeric" value={prendas} onChange={(e) => setPrendas(e.target.value.replace(/\D/g, ""))} /></label>
           <label className="campo"><span>Entrega prometida (si no, se calcula por el servicio)</span><input type="date" min={hoyRD()} value={prometida} onChange={(e) => setPrometida(e.target.value)} /></label>
+        </div>
+        {totalVivo > 0 && <p style={{ margin: "6px 0" }}>Total estimado: <b>RD$ {totalVivo.toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b> <span className="suave pequeno">(precio de lista; la factura final puede variar por ofertas)</span></p>}
+        <div className="dos-col">
+          <label className="campo"><span>Abono hoy (opcional)</span><input className="numero" inputMode="decimal" value={abono} onChange={(e) => setAbono(e.target.value.replace(/[^\d.]/g, ""))} /></label>
+          {num(abono) > 0 && <label className="campo"><span>Forma del abono</span>
+            <select value={formaAbono} onChange={(e) => setFormaAbono(e.target.value)}><option value="EFECTIVO">Efectivo</option><option value="TARJETA">Tarjeta</option><option value="TRANSFERENCIA">Transferencia</option></select></label>}
         </div>
         <label className="campo"><span>Notas (manchas, botones sueltos, prendas delicadas…)</span><input value={notas} maxLength={500} onChange={(e) => setNotas(e.target.value)} /></label>
         <div className="fila-acciones">
@@ -279,7 +294,7 @@ function Servicios({ aviso }: { aviso: (t: string, tipo?: "ok" | "error") => voi
         {!(lista.datos ?? []).length && <p className="suave">Todavía no hay servicios. Cree el primero con «Nuevo servicio».</p>}
         {(lista.datos ?? []).map((s) => (
           <div key={s.id} className="tarjeta" style={{ marginBottom: 8, opacity: s.activo ? 1 : 0.6, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
-            <span><b>{s.nombre}</b> <span className="suave">· por {UNIDAD[s.unidad][0]} · entrega en {s.diasEntrega} {s.diasEntrega === 1 ? "día" : "días"}</span></span>
+            <span><b>{s.nombre}</b> <span className="suave">· {s.precio ? `RD$ ${Number(s.precio).toFixed(2)} ` : ""}por {UNIDAD[s.unidad][0]} · entrega en {s.diasEntrega} {s.diasEntrega === 1 ? "día" : "días"}</span></span>
             <button className="boton" onClick={() => void guardar(s, { activo: !s.activo })}>{s.activo ? "Desactivar" : "Activar"}</button>
           </div>
         ))}
