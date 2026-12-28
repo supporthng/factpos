@@ -187,6 +187,7 @@ export async function rutasNocturno(app: FastifyInstance) {
       `INSERT INTO disco_config (empresa_id, comision_mesero_pct) VALUES ($1, $2) ON CONFLICT (empresa_id) DO UPDATE SET comision_mesero_pct = EXCLUDED.comision_mesero_pct`,
       [empresaDe(req), b.meseroPct.toFixed(2)]);
     return { ok: true };
+  });
 
   // ------------------------------------------------------------------------------------------------ Pulseras de consumo (prepago recargable)
   /** La pulsera es un vale de crédito recargable: lleva su código y se paga con él en la caja (campo del vale). Dura hasta 2 días después de la última carga. */
