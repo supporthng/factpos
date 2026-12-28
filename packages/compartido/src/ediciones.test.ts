@@ -64,4 +64,11 @@ describe("ediciones", () => {
     expect(edicionPorId("FERRETERIA")?.modulos).toEqual(["FERRETERIA"]);
     expect(nombreEdicion("FERRETERIA")).toBe("FactPOS Ferretería");
   });
+
+  it("lavandería es una edición de tienda con su propio módulo, aparte del lavado de vehículos", () => {
+    expect(edicionPorId("LAVANDERIA")?.tipoNegocio).toBe("TIENDA");
+    expect(edicionPorId("LAVANDERIA")?.modulos).toEqual(["LAVANDERIA"]);
+    expect(nombreEdicion("LAVANDERIA")).toBe("FactPOS Lavandería");
+    expect(edicionPorId("LAVANDERIA")?.modulos).not.toContain("LAVADO");
+  });
 });

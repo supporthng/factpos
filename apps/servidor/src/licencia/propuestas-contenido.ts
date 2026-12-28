@@ -392,6 +392,31 @@ export const PROPUESTAS: PropuestaTipo[] = [
     ],
     viñetas: ["Cotizaciones que se convierten en pedido y factura", "Venta a crédito con estado de cuenta", "Entregas a la obra con chofer y hoja de ruta", "Existencia por sucursal"],
   },
+  // ------------------------------------------------------------------------------------------ Lavandería
+  {
+    id: "LAVANDERIA", slug: "lavanderia", nombre: "FactPOS Lavandería",
+    para: "Para lavanderías y tintorerías, con una o varias sucursales",
+    titulo: "Cada ropa con su ticket, y el cliente avisado",
+    resumen: "Todo lo del punto de venta, más el recibo de la ropa con número y fecha de entrega, el avance del trabajo y el aviso por WhatsApp cuando está lista.",
+    retos: [
+      { t: "«¿Ya está mi ropa?»", d: "Cada orden tiene su número y su estado: recibida, en proceso o lista. Se busca por número, nombre o teléfono." },
+      { t: "Por prenda y por libra", d: "Cada servicio se cobra como usted lo trabaja: planchado por prenda, lavado por libra, lavado en seco, edredones." },
+      { t: "Ropa que se queda sin recoger", d: "Las órdenes atrasadas se marcan y se avisa al cliente por WhatsApp con un clic." },
+      { t: "Cobrar al entregar", d: "La orden se convierte en una factura normal, con ITBIS y comprobante, y queda entregada." },
+    ],
+    areas: [
+      { nombre: "Recibo", titulo: "Recibir la ropa", intro: "Del mostrador al ticket.", tarjetas: [
+        { i: "🧺", t: "Recibo con número", d: "Cliente, teléfono, servicios con su cantidad, piezas recibidas, notas de manchas y fecha prometida." },
+        { i: "🏷️", t: "Ticket con código de barras", d: "El cliente se lleva su ticket de 80 mm y presenta ese número para retirar." },
+      ] },
+      { nombre: "Trabajo", titulo: "Seguir el trabajo", intro: "Qué hay en el local y para cuándo.", tarjetas: [
+        { i: "📋", t: "Tablero por estado", d: "Recibida, en proceso y lista para entregar, con la entrega atrasada marcada." },
+        { i: "💬", t: "Aviso por WhatsApp", d: "Cuando queda lista, un clic abre el mensaje al cliente." },
+        { i: "💳", t: "Cobro al entregar", d: "Factura normal con ITBIS y comprobante fiscal." },
+      ] },
+    ],
+    viñetas: ["Recibo con ticket numerado y código de barras", "Servicios por prenda o por libra", "Aviso por WhatsApp cuando está lista", "Cobro con factura al entregar"],
+  },
   // ------------------------------------------------------------------------------------------ Celulares
   {
     id: "CELULARES", slug: "celulares", nombre: "FactPOS Celulares",

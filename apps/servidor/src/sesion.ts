@@ -110,6 +110,7 @@ export const PERMISOS: { id: string; grupo: "Caja" | "Administración"; nombre: 
   { id: "admin.cobranza", grupo: "Administración", nombre: "Cobranza: ruta de cobro, asignar cobradores y registrar gestiones" },
   { id: "admin.apartados", grupo: "Administración", nombre: "Apartados: apartar mercancía, recibir abonos, completar o cancelar" },
   { id: "admin.lavado", grupo: "Administración", nombre: "Lavado de vehículos: recibir vehículos, órdenes de lavado, lavadores y sus comisiones" },
+  { id: "admin.lavanderia", grupo: "Administración", nombre: "Lavandería: recibir la ropa, avanzar los trabajos, avisar al cliente y cobrar al entregar" },
   { id: "admin.salon", grupo: "Administración", nombre: "Salón y barbería: citas, turnos, servicios, estilistas y sus comisiones" },
   { id: "admin.servicio", grupo: "Administración", nombre: "Servicio técnico: órdenes de servicio y garantías" },
   { id: "admin.autopaint", grupo: "Administración", nombre: "AutoPaint: recibir vehículos, inspección de daños y órdenes del taller de pintura" },
@@ -137,6 +138,7 @@ export function permisoDeRuta(metodo: string, ruta: string): string | null {
   if (ruta.startsWith("/central/usuarios") || ruta.startsWith("/central/roles")) return "admin.usuarios";
   if (/^\/central\/por-cobrar-todas(\/|$)/.test(ruta)) return "admin.facturas"; // supervisión: ve y anula lo pendiente de todos los vendedores
   if (/^\/central\/(ventas|por-cobrar)(\/|$)/.test(ruta)) return "admin.vender"; // el vendedor: arma la venta y la envía a caja
+  if (/^\/central\/lavanderia(\/|$)/.test(ruta)) return "admin.lavanderia"; // lavandería: también leer (muestra los trabajos pendientes)
   if (/^\/central\/salon(\/|$)/.test(ruta)) return "admin.salon"; // salón y barbería: también leer (muestra la agenda y las comisiones)
   if (/^\/central\/lavado(\/|$)/.test(ruta)) return "admin.lavado"; // lavado de vehículos: también leer (muestra el trabajo y las comisiones)
   if (/^\/central\/mi-turno(\/|$)/.test(ruta)) return "venta.crear"; // modo «una sola persona»: abrir y cerrar su turno desde la administración

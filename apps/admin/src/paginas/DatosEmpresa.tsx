@@ -143,6 +143,14 @@ function ModulosExtra() {
         <p className="suave" style={{ margin: "6px 0 0" }}>Agrega «Entregas» en Ventas. Las cotizaciones y las cuentas por cobrar a contratistas ya están en el sistema.</p>
       </div>
       <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
+        <h3 style={{ marginTop: 0 }}>Lavandería y tintorería</h3>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="checkbox" checked={d.extra.includes("LAVANDERIA")} onChange={(e) => void cambiar("LAVANDERIA", e.target.checked)} />
+          <span>Este negocio lava ropa por prenda o por libra (recibo con ticket numerado, fecha de entrega, aviso por WhatsApp y cobro al entregar)</span>
+        </label>
+        <p className="suave" style={{ margin: "6px 0 0" }}>Agrega la pantalla «Lavandería» en Ventas. Después de encenderlo, dé el permiso «Lavandería» a quien la va a usar. Es aparte del lavado de vehículos.</p>
+      </div>
+      <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
         <h3 style={{ marginTop: 0 }}>Celulares y electrónica</h3>
         <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input type="checkbox" checked={d.extra.includes("CELULARES")} onChange={(e) => void cambiar("CELULARES", e.target.checked)} />
