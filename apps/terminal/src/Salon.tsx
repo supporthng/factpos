@@ -12,8 +12,8 @@ import { imprimir } from "./imprimir";
  * Lo configura un supervisor (el servidor lo exige); el mesero o cajero solo lo usa.
  */
 export interface MesaC {
-  id: string; nombre: string; zona: string; capacidad: number; posX: number | null; posY: number | null; forma: "CUADRADA" | "REDONDA" | "LARGA";
-  reservaId: string | null; reservaNombre: string | null; reservaPara: string | null; reservaPersonas: number | null;
+  id: string; nombre: string; zona: string; capacidad: number; posX: number | null; posY: number | null; forma: "CUADRADA" | "REDONDA" | "LARGA" | "MUEBLE";
+  reservaId: string | null; reservaNombre: string | null; reservaPara: string | null; reservaPersonas: number | null; reservaDetalle?: string | null;
   cuentaId: string | null; abiertaEn: string | null; mesero: string | null; minutos: number | null; productos: number | null; total: string | null; esperando: number | null; pideCobro?: boolean;
 }
 export interface Modificador { id: string; grupo: string; nombre: string; presentacionId: string | null; categoriaId: string | null; abreGrupo?: string | null; producto: string | null; aplicaPresentacionId?: string | null; plato?: string | null }
@@ -24,13 +24,14 @@ export const horaCorta = (iso: string) => new Date(iso).toLocaleTimeString("es-D
 export const duracion = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")}`);
 
 /** Forma de la mesa en el plano */
-export type Forma = "CUADRADA" | "REDONDA" | "LARGA";
-const FORMAS: [Forma, string][] = [["CUADRADA", "Cuadrada"], ["REDONDA", "Redonda"], ["LARGA", "Rectangular"]];
+export type Forma = "CUADRADA" | "REDONDA" | "LARGA" | "MUEBLE";
+const FORMAS: [Forma, string][] = [["CUADRADA", "Cuadrada"], ["REDONDA", "Redonda"], ["LARGA", "Rectangular"], ["MUEBLE", "Mueble / sofá"]];
 /** Mesas listas para agregar: la forma y para cuántos comensales */
 const MODELOS: { forma: Forma; nombre: string; capacidades: number[] }[] = [
   { forma: "REDONDA", nombre: "Redonda", capacidades: [2, 4, 6, 8] },
   { forma: "CUADRADA", nombre: "Cuadrada", capacidades: [2, 4, 8] },
   { forma: "LARGA", nombre: "Rectangular", capacidades: [4, 6, 8, 10, 12] },
+  { forma: "MUEBLE", nombre: "Mueble", capacidades: [4, 6, 8, 10] },
 ];
 
 /** Dibujo de una mesa vista desde arriba, con una silla por comensal (redonda, cuadrada o rectangular). Toma el color del texto. */
@@ -45,6 +46,13 @@ export function MesaIcono({ forma, capacidad, tam = 76 }: { forma: Forma; capaci
       const a = (2 * Math.PI * i) / n - Math.PI / 2;
       sillas.push({ x: 50 + 37 * Math.cos(a) - rad, y: 50 + 37 * Math.sin(a) - rad, w: rad * 2, h: rad * 2, r: rad });
     }
+  } else if (forma === "MUEBLE") {
+    // sofá en U visto desde arriba: respaldo en tres lados y una mesita al centro; los asientos van sobre el sofá
+    mesa = <><path d="M10 22 H90 V86 H74 V40 H26 V86 H10 Z" rx="4" /><rect x="38" y="54" width="24" height="18" rx="4" /></>;
+    const abajo = Math.max(1, Math.min(n, 4));
+    for (let j = 0; j < Math.min(n, 4); j++) sillas.push({ x: 28 + (44 * (j + 0.5)) / abajo - 5, y: 28, w: 10, h: 8, r: 2.5 });
+    const lados = n - Math.min(n, 4);
+    for (let j = 0; j < lados; j++) sillas.push({ x: j % 2 ? 78 : 12, y: 44 + Math.floor(j / 2) * 12, w: 8, h: 10, r: 2.5 });
   } else if (forma === "CUADRADA") {
     mesa = <rect x="30" y="30" width="40" height="40" rx="5" />;
     // las sillas se reparten por los cuatro lados (arriba, abajo, izquierda, derecha)

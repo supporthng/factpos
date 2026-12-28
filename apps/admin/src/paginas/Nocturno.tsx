@@ -264,7 +264,8 @@ function Reservas({ aviso }: { aviso: Aviso_ }) {
   const [buscar, setBuscar] = useState("");
   const lista = useDatos<Reserva[]>(`/central/nocturno/reservas${buscar.trim() ? `?buscar=${encodeURIComponent(buscar.trim())}` : ""}`);
   const [nueva, setNueva] = useState(false);
-  const vacio = { fecha: hoyRD(), hora: "", mesa: "", nombre: "", telefono: "", personas: "4", deposito: "", forma: "EFECTIVO", minimo: "", botella: "", notas: "", promotorId: "", cajaId: "" };
+  const vacio = { fecha: hoyRD(), hora: "", mesa: "", nombre: "", telefono: "", personas: "4", deposito: "", forma: "EFECTIVO", minimo: "", botella: "", notas: "", promotorId: "", cajaId: "", mesaId: "" };
+  const mesasPlano = useDatos<{ id: string; nombre: string; zona: string; capacidad: number; forma: string; reservadaPara: string | null }[]>("/central/nocturno/mesas");
   const promotores = useDatos<{ id: string; nombre: string; activo: boolean }[]>("/central/nocturno/promotores");
   const cajas = useDatos<{ cajaId: string; caja: string; tipo?: string }[]>("/central/facturas/cajas-abiertas");
   const cajasOk = (cajas.datos ?? []).filter((c) => c.tipo !== "FACTURACION");
@@ -275,7 +276,7 @@ function Reservas({ aviso }: { aviso: Aviso_ }) {
     try {
       const dep = num(f.deposito);
       const r = await api<{ numero: string; valeCodigo: string | null }>("/central/nocturno/reservas", { metodo: "POST", cuerpo: {
-        fecha: f.fecha, hora: f.hora || null, mesa: f.mesa.trim() || null, nombre: f.nombre.trim(), telefono: f.telefono.trim() || null, personas: Math.max(1, Math.round(num(f.personas))),
+        fecha: f.fecha, hora: f.hora || null, mesa: f.mesaId ? null : f.mesa.trim() || null, ...(f.mesaId ? { mesaId: f.mesaId } : {}), nombre: f.nombre.trim(), telefono: f.telefono.trim() || null, personas: Math.max(1, Math.round(num(f.personas))),
         deposito: dep.toFixed(2), ...(dep > 0 ? { formaDeposito: f.forma } : {}), ...(num(f.minimo) > 0 ? { consumoMinimo: num(f.minimo).toFixed(2) } : {}), botella: f.botella.trim() || null, notas: f.notas.trim() || null,
         ...(f.promotorId ? { promotorId: f.promotorId } : {}), ...(dep > 0 && f.forma === "EFECTIVO" && (f.cajaId || cajasOk[0]) ? { cajaId: f.cajaId || cajasOk[0].cajaId } : {}) } });
       aviso(`Reserva #${r.numero} guardada.${r.valeCodigo ? ` Código del depósito: ${r.valeCodigo}` : ""}`); setNueva(false); setF(vacio); void lista.recargar();
@@ -301,7 +302,10 @@ function Reservas({ aviso }: { aviso: Aviso_ }) {
             <label className="campo"><span>Teléfono</span><input inputMode="tel" value={f.telefono} maxLength={30} onChange={(e) => setF({ ...f, telefono: e.target.value })} /></label>
             <label className="campo"><span>Fecha</span><input type="date" min={hoyRD()} value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} /></label>
             <label className="campo"><span>Hora (opcional)</span><input type="time" value={f.hora} onChange={(e) => setF({ ...f, hora: e.target.value })} /></label>
-            <label className="campo"><span>Mesa o zona</span><input value={f.mesa} maxLength={30} placeholder="VIP 3" onChange={(e) => setF({ ...f, mesa: e.target.value })} /></label>
+            {(mesasPlano.datos ?? []).length > 0 && <label className="campo"><span>Mesa del plano del salón</span>
+              <select value={f.mesaId} onChange={(e) => setF({ ...f, mesaId: e.target.value })}><option value="">Otra (escribirla)</option>
+                {(mesasPlano.datos ?? []).map((m) => <option key={m.id} value={m.id}>{m.nombre} · {m.zona} · {m.capacidad} pers.{m.forma === "MUEBLE" ? " · mueble" : ""}{m.reservadaPara ? ` (hoy: ${m.reservadaPara})` : ""}</option>)}</select></label>}
+            {!f.mesaId && <label className="campo"><span>Mesa o zona</span><input value={f.mesa} maxLength={30} placeholder="VIP 3" onChange={(e) => setF({ ...f, mesa: e.target.value })} /></label>}
             <label className="campo"><span>Personas</span><input className="numero" inputMode="numeric" value={f.personas} onChange={(e) => setF({ ...f, personas: e.target.value.replace(/\D/g, "") })} /></label>
             <label className="campo"><span>Depósito (RD$)</span><input className="numero" inputMode="decimal" value={f.deposito} onChange={(e) => setF({ ...f, deposito: e.target.value.replace(/[^\d.]/g, "") })} /></label>
             {num(f.deposito) > 0 && <label className="campo"><span>Cómo pagó el depósito</span>

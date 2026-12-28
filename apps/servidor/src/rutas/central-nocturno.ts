@@ -330,10 +330,20 @@ export async function rutasNocturno(app: FastifyInstance) {
 
   // ------------------------------------------------------------------------------------------------ Reservas de mesa
   const SQL_RESERVA = `
-    SELECT r.id, r.numero::text, r.fecha::text, r.hora, r.mesa, r.nombre, r.telefono, r.personas, r.deposito::text, r.forma_deposito AS "formaDeposito",
+    SELECT r.id, r.numero::text, r.fecha::text, r.hora, r.mesa, r.mesa_id AS "mesaId", r.nombre, r.telefono, r.personas, r.deposito::text, r.forma_deposito AS "formaDeposito",
            r.consumo_minimo::text AS "consumoMinimo", r.botella, r.vale_codigo AS "valeCodigo", r.promotor_id AS "promotorId", (SELECT p.nombre FROM disco_promotores p WHERE p.id = r.promotor_id) AS promotor,
            (SELECT v.saldo::text FROM vales_credito v WHERE v.empresa_id = s.empresa_id AND v.codigo = r.vale_codigo) AS "valeSaldo", r.estado, r.notas, r.sucursal_id AS "sucursalId"
       FROM disco_reservas r JOIN sucursales s ON s.id = r.sucursal_id`;
+  /** Mesas del plano del salón (para elegir la de una reserva), con la reserva de esa noche si ya tiene una. */
+  app.get("/central/nocturno/mesas", async (req) => {
+    const { sucursalId, fecha } = z.object({ sucursalId: uuid.optional(), fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.query);
+    const suc = await sucursalValida(req, sucursalId);
+    return (await pool.query(
+      `SELECT m.id, m.nombre, m.zona, m.capacidad, m.forma,
+              (SELECT r.nombre FROM disco_reservas r WHERE r.mesa_id = m.id AND r.estado IN ('PENDIENTE','LLEGO')
+                  AND r.fecha = COALESCE($2::date, (now() AT TIME ZONE 'America/Santo_Domingo')::date) LIMIT 1) AS "reservadaPara"
+         FROM mesas m WHERE m.sucursal_id = $1 AND m.activa ORDER BY m.zona, m.orden, m.nombre`, [suc, fecha ?? null])).rows;
+  });
   app.get("/central/nocturno/reservas", async (req) => {
     const { desde, sucursalId, buscar } = z.object({ desde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), sucursalId: uuid.optional(), buscar: z.string().trim().max(40).optional() }).parse(req.query);
     return (await pool.query(
@@ -348,7 +358,7 @@ export async function rutasNocturno(app: FastifyInstance) {
       nombre: z.string().trim().min(2, "Escriba el nombre de quien reserva").max(80), telefono: z.string().trim().max(30).nullish(), personas: z.coerce.number().int().min(1).max(200).default(2),
       deposito: z.string().regex(/^\d+(\.\d{1,2})?$/).default("0"), formaDeposito: z.enum(FORMAS).nullish(), consumoMinimo: z.string().regex(/^\d+(\.\d{1,2})?$/).nullish(),
       botella: z.string().trim().max(120).nullish(), notas: z.string().trim().max(300).nullish(), sucursalId: uuid.optional(),
-      cajaId: uuid.nullish(), promotorId: uuid.nullish(),
+      cajaId: uuid.nullish(), promotorId: uuid.nullish(), mesaId: uuid.nullish(),
     }).parse(req.body);
     if (Number(b.deposito) > 0 && !b.formaDeposito) throw new ErrorNegocio("Indique con qué se pagó el depósito");
     const suc = await sucursalValida(req, b.sucursalId);
@@ -357,6 +367,15 @@ export async function rutasNocturno(app: FastifyInstance) {
       await c.query("SELECT pg_advisory_xact_lock(hashtext('disco_reservas:' || $1))", [suc]);
       // El depósito se entrega como vale de crédito: al cobrar la mesa, el cajero lo usa como forma de pago. Vale hasta 7 días después de la fecha reservada.
       const deposito = new Decimal(b.deposito);
+      // Mesa del plano del salón: una sola reserva pendiente por mesa y noche
+      let mesaNombre = b.mesa ?? null;
+      if (b.mesaId) {
+        const m = (await c.query<{ nombre: string }>("SELECT nombre FROM mesas WHERE id = $1 AND sucursal_id = $2 AND activa", [b.mesaId, suc])).rows[0];
+        if (!m) throw new ErrorNegocio("Esa mesa no está en el plano del salón", 404);
+        const choque = (await c.query<{ nombre: string }>("SELECT nombre FROM disco_reservas WHERE mesa_id = $1 AND fecha = $2::date AND estado IN ('PENDIENTE','LLEGO') LIMIT 1", [b.mesaId, b.fecha])).rows[0];
+        if (choque) throw new ErrorNegocio(`${m.nombre} ya está reservada esa noche para ${choque.nombre}`, 409);
+        mesaNombre = m.nombre;
+      }
       if (b.promotorId && !(await c.query("SELECT 1 FROM disco_promotores WHERE id = $1 AND empresa_id = $2 AND activo", [b.promotorId, empresaDe(req)])).rowCount) throw new ErrorNegocio("Promotor no encontrado", 404);
       if (deposito.gt(0) && b.formaDeposito === "EFECTIVO" && b.cajaId) await efectivoACaja(c, req, b.cajaId, deposito, `Depósito de reserva de ${b.nombre}`.slice(0, 200));
       const vale = deposito.gt(0)
@@ -364,9 +383,9 @@ export async function rutasNocturno(app: FastifyInstance) {
             venceEn: (await c.query<{ d: string }>("SELECT ($1::date + 7)::text AS d", [b.fecha])).rows[0].d })
         : null;
       const n = (await c.query<{ numero: string }>(
-        `INSERT INTO disco_reservas (id, sucursal_id, numero, fecha, hora, mesa, nombre, telefono, personas, deposito, forma_deposito, consumo_minimo, botella, notas, creada_por, vale_codigo, promotor_id)
-         VALUES ($1,$2,(SELECT COALESCE(MAX(numero),0)+1 FROM disco_reservas WHERE sucursal_id = $2),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING numero::text`,
-        [id, suc, b.fecha, b.hora ?? null, b.mesa ?? null, b.nombre, b.telefono ?? null, b.personas, b.deposito, deposito.gt(0) ? b.formaDeposito : null, b.consumoMinimo ?? null, b.botella ?? null, b.notas ?? null, usuarioDe(req), vale?.codigo ?? null, b.promotorId ?? null])).rows[0].numero;
+        `INSERT INTO disco_reservas (id, sucursal_id, numero, fecha, hora, mesa, nombre, telefono, personas, deposito, forma_deposito, consumo_minimo, botella, notas, creada_por, vale_codigo, promotor_id, mesa_id)
+         VALUES ($1,$2,(SELECT COALESCE(MAX(numero),0)+1 FROM disco_reservas WHERE sucursal_id = $2),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING numero::text`,
+        [id, suc, b.fecha, b.hora ?? null, mesaNombre, b.nombre, b.telefono ?? null, b.personas, b.deposito, deposito.gt(0) ? b.formaDeposito : null, b.consumoMinimo ?? null, b.botella ?? null, b.notas ?? null, usuarioDe(req), vale?.codigo ?? null, b.promotorId ?? null])).rows[0].numero;
       return { n, vale: vale?.codigo ?? null };
     });
     rep.code(201);

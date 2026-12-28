@@ -55,4 +55,15 @@ describe("módulo de discoteca (NOCTURNO)", () => {
     expect(leer("./aplicacion.ts")).toContain("recargar|VAL-");
     expect(leer("../../../db/migrations/0200_nocturno_pulseras_promotores.sql")).toContain("tr_disco_recargas_inmutable");
   });
+
+  it("plano del salón: forma mueble, reserva enlazada a la mesa y sentarla desde el salón", () => {
+    expect(leer("../../../db/migrations/0201_nocturno_mesas_plano.sql")).toContain("'MUEBLE'");
+    const sal = leer("./rutas/salon.ts");
+    expect(sal).toContain('"MUEBLE"');
+    expect(sal).toContain("FROM disco_reservas d");
+    expect(sal).toContain("UPDATE disco_reservas SET estado = 'LLEGO'");
+    const n = leer("./rutas/central-nocturno.ts");
+    expect(n).toContain("/central/nocturno/mesas");
+    expect(n).toContain("ya está reservada esa noche");
+  });
 });
