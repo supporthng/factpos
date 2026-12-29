@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { esCode128B, svgCode128 } from "@factpos/compartido";
 import { api } from "../api";
@@ -29,16 +29,25 @@ const whatsapp = (tel: string, texto: string) => {
   return `https://wa.me/${d.length === 10 ? `1${d}` : d}?text=${encodeURIComponent(texto)}`;
 };
 
+/** FactPOS Lite: lo básico de la discoteca. Las reservas, la puerta, las entradas, los promotores, la comisión de meseros, los tragos en ml y el resumen de la noche son de la versión completa. */
+const PESTANAS_LITE: readonly string[] = ["pulseras", "botellas"];
+
 export function Nocturno() {
-  const [pestana, setPestana] = useState<"puerta" | "pulseras" | "botellas" | "reservas" | "promotores" | "comisiones" | "entradas" | "qr" | "ml" | "resumen">("puerta");
+  type Pestana = "puerta" | "pulseras" | "botellas" | "reservas" | "promotores" | "comisiones" | "entradas" | "qr" | "ml" | "resumen";
+  // FactPOS Lite: solo lo básico de la discoteca (pulseras y botellas guardadas). Mientras se consulta, se muestra lo básico.
+  const [lite, setLite] = useState<boolean | null>(null);
+  useEffect(() => { api<{ soloConsulta?: boolean }>("/central/movil").then((r) => setLite(!!r.soloConsulta)).catch(() => setLite(false)); }, []);
+  const [pestana, setPestana] = useState<Pestana>("puerta");
+  useEffect(() => { if (lite !== false && !PESTANAS_LITE.includes(pestana)) setPestana("pulseras"); }, [lite, pestana]);
   const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" } | null>(null);
   const aviso: Aviso_ = (t, tipo = "ok") => setMsg({ t, tipo });
   return (
     <>
-      <Encabezado titulo="Discoteca" descripcion="Abra la noche, cuente la puerta con su aforo, guarde las botellas que sobran y reciba reservas de mesa con depósito." />
+      <Encabezado titulo="Discoteca" descripcion={lite === false ? "Abra la noche, cuente la puerta con su aforo, guarde las botellas que sobran y reciba reservas de mesa con depósito." : "Pulseras de consumo y botellas guardadas."} />
       {msg && <Aviso texto={msg.t} tipo={msg.tipo} />}
       <div className="fila-acciones" style={{ marginBottom: 10 }}>
-        {([["puerta", "Puerta"], ["resumen", "Resumen"], ["pulseras", "Pulseras"], ["botellas", "Botellas guardadas"], ["ml", "Tragos (ml)"], ["reservas", "Reservas"], ["qr", "Entradas QR"], ["promotores", "Promotores"], ["comisiones", "Meseros"], ["entradas", "Tipos de entrada"]] as const).map(([id, t]) =>
+        {([["puerta", "Puerta"], ["resumen", "Resumen"], ["pulseras", "Pulseras"], ["botellas", "Botellas guardadas"], ["ml", "Tragos (ml)"], ["reservas", "Reservas"], ["qr", "Entradas QR"], ["promotores", "Promotores"], ["comisiones", "Meseros"], ["entradas", "Tipos de entrada"]] as const)
+          .filter(([id]) => lite === false || PESTANAS_LITE.includes(id)).map(([id, t]) =>
           <button key={id} className={"boton" + (pestana === id ? " primario" : "")} onClick={() => { setPestana(id); setMsg(null); }}>{t}</button>)}
       </div>
       {pestana === "puerta" && <Puerta aviso={aviso} />}
