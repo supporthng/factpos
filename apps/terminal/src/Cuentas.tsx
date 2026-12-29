@@ -409,6 +409,7 @@ function DetalleCuenta({ ajustes, config, base, cuenta, catalogo, nivel, error, 
             ))}
           </div>
           {!!cuenta.cortesias?.length && <p className="suave" style={{ margin: "6px 0 0" }}>Cortesías: {cuenta.cortesias.map((c) => `${Number(c.cantidad)} × ${c.descripcion}`).join(", ")}</p>}
+          <EstadoBarra ajustes={ajustes} cuentaId={cuenta.id} />
           {cobradas > 0 && <p className="suave">Ya se cobraron {cobradas} producto(s) de esta cuenta; abajo queda lo pendiente.</p>}
           <div className="cuenta-resumen">
             <span>Pendiente<small>propina legal {cuenta.propinaPct ?? 10} % · {rd(cuenta.propinaLegal)}</small></span>
@@ -601,5 +602,23 @@ function DividirCuenta({ ajustes, url, cuenta, onCobrar, onVolver }: { ajustes: 
         </>
       )}
     </Modal>
+  );
+}
+
+
+/** Para el mesero: cómo van las comandas de la cuenta en la barra o la cocina (se actualiza solo). */
+function EstadoBarra({ ajustes, cuentaId }: { ajustes: Ajustes; cuentaId: string }) {
+  const [filas, setFilas] = useState<{ numero: string; estacion: string; estado: string; aceptadaEn: string | null; despachadaEn: string | null; faltanteNota: string | null }[]>([]);
+  useEffect(() => {
+    const cargar = () => api<typeof filas>(ajustes.servidor, `/cajas/${ajustes.cajaId}/cuentas/${cuentaId}/comandas`).then(setFilas).catch(() => undefined);
+    void cargar(); const t = setInterval(() => void cargar(), 10000); return () => clearInterval(t);
+  }, [ajustes.servidor, ajustes.cajaId, cuentaId]);
+  const activas = filas.filter((f) => !f.despachadaEn);
+  if (!activas.length) return null;
+  const etq = (f: (typeof filas)[number]) => (f.estado === "LISTA" ? "lista para recoger" : f.aceptadaEn ? "preparando" : "en cola");
+  return (
+    <div className="suave" style={{ margin: "6px 0", fontSize: 13 }}>
+      {activas.map((f) => <div key={f.numero}>{f.estacion} #{f.numero}: <b style={{ color: f.estado === "LISTA" ? "#15803d" : undefined }}>{etq(f)}</b>{f.faltanteNota ? <span style={{ color: "#b91c1c" }}> · Falta: {f.faltanteNota}</span> : null}</div>)}
+    </div>
   );
 }

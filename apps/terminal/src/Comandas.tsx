@@ -9,7 +9,7 @@ import { imprimir } from "./imprimir";
  */
 export interface Comanda {
   id: string; numero: string; estacion?: string; estacionId?: string; cuenta: string; mesa: string | null; creadaEn: string;
-  estado?: string; impresaEn?: string | null; listaEn?: string | null;
+  estado?: string; impresaEn?: string | null; listaEn?: string | null; aceptadaEn?: string | null; aceptadaPor?: string | null; faltanteNota?: string | null;
   /** tiempo de servicio (1 sale ya, 2 fuertes, 3 postres), segundos desde que se pidió y minutos para marcarla atrasada (los da el servidor) */
   paso?: number; segundos?: number; alertaMinutos?: number;
   lineas: { descripcion: string; cantidad: string; persona: string | null; nota: string | null }[] | null;
@@ -123,6 +123,22 @@ export function Barra({ ajustes, onCerrar }: { ajustes: Ajustes; onCerrar: () =>
 
   const elegir = (id: string) => { setElegida(id); try { localStorage.setItem("factpos.estacion", id); } catch { /* sin almacenamiento */ } };
   const cambiarAuto = (v: boolean) => { setAutoImprimir(v); try { localStorage.setItem("factpos.estacion.imprimir", v ? "1" : "0"); } catch { /* sin almacenamiento */ } };
+  // Pasos opcionales de la barra: aceptar (preparando), faltante y despachada
+  const [faltando, setFaltando] = useState<{ id: string; texto: string } | null>(null);
+  const [tiempos, setTiempos] = useState<{ atendidas: number; promedioMin: string | null; maximoMin: string | null } | null>(null);
+  useEffect(() => {
+    if (!elegida) return;
+    const cargar = () => api<{ atendidas: number; promedioMin: string | null; maximoMin: string | null }>(ajustes.servidor, `${base}/comandas/tiempos?estacionId=${elegida}`).then(setTiempos).catch(() => undefined);
+    void cargar(); const t = setInterval(() => void cargar(), 60000); return () => clearInterval(t);
+  }, [ajustes.servidor, base, elegida]);
+  const paso = async (c: Comanda, ruta: "aceptar" | "despachar" | "faltante", cuerpo: object = {}) => {
+    try {
+      await api(ajustes.servidor, `${base}/comandas/${c.id}/${ruta}`, { cuerpo });
+      if (ruta === "despachar") setCola((x) => x.filter((y) => y.id !== c.id));
+      else if (ruta === "aceptar") setCola((x) => x.map((y) => (y.id === c.id ? { ...y, aceptadaEn: new Date().toISOString() } : y)));
+      else setCola((x) => x.map((y) => (y.id === c.id ? { ...y, faltanteNota: (cuerpo as { nota?: string | null }).nota ?? null } : y)));
+    } catch (e) { setError((e as Error).message); }
+  };
   const marcar = async (c: Comanda, ruta: "lista" | "pendiente") => {
     try { await api(ajustes.servidor, `${base}/comandas/${c.id}/${ruta}`, { cuerpo: {} }); setCola((x) => x.map((y) => (y.id === c.id ? { ...y, estado: ruta === "lista" ? "LISTA" : "PENDIENTE" } : y))); }
     catch (e) { setError((e as Error).message); }
@@ -158,15 +174,26 @@ export function Barra({ ajustes, onCerrar }: { ajustes: Ajustes; onCerrar: () =>
         {activas.length > 0 && !estacion && <p className="suave">Elija la estación de esta pantalla.</p>}
         {estacion && (
           <div className="barra-cola">
+            {tiempos && tiempos.atendidas > 0 && <p className="suave" style={{ gridColumn: "1 / -1", margin: 0 }}>Últimas 24 h: {tiempos.atendidas} comandas · promedio {tiempos.promedioMin} min · la más lenta {tiempos.maximoMin} min</p>}
             {!pendientes.length && <p className="suave" style={{ gridColumn: "1 / -1" }}>No hay comandas pendientes en {estacion.nombre}.</p>}
             {pendientes.map((c) => (
               <article key={c.id} className={"comanda" + (minutos(c) >= (c.alertaMinutos ?? 10) * 1.5 ? " muy-tarde" : minutos(c) >= (c.alertaMinutos ?? 10) ? " tarde" : "")}>
                 <header><b>#{c.numero} · {c.mesa ?? c.cuenta}</b><span>{minutos(c) === 0 ? "ahora" : `hace ${minutos(c)} min`}</span></header>
+                {c.aceptadaEn && <div className="comanda-tiempo">En preparación{c.aceptadaPor ? ` · ${c.aceptadaPor}` : ""}</div>}
+                {c.faltanteNota && <div className="comanda-tiempo" style={{ color: "#b91c1c" }}>Falta: {c.faltanteNota}</div>}
                 {(c.paso ?? 1) > 1 && <div className="comanda-tiempo">Tiempo {c.paso} · {NOMBRE_PASO[c.paso ?? 1]}</div>}
                 <ul>{c.lineas?.map((l, i) => (
                   <li key={i}><b>{cant(l.cantidad)} × {l.descripcion}</b>{l.persona && <span className="suave"> · {l.persona}</span>}{l.nota && <div className="suave">» {l.nota}</div>}</li>
                 ))}</ul>
+                {faltando?.id === c.id && (
+                  <div style={{ display: "flex", gap: 6, margin: "6px 0" }}>
+                    <input autoFocus style={{ flex: 1 }} maxLength={200} placeholder="Qué falta (sin hielo, se acabó…)" value={faltando.texto} onChange={(e) => setFaltando({ id: c.id, texto: e.target.value })} />
+                    <button className="boton chico" disabled={!faltando.texto.trim()} onClick={() => { void paso(c, "faltante", { nota: faltando.texto.trim() }); setFaltando(null); }}>Avisar</button>
+                  </div>
+                )}
                 <footer>
+                  {!c.aceptadaEn && <button className="boton fantasma chico" onClick={() => void paso(c, "aceptar")}>Preparando</button>}
+                  <button className="boton fantasma chico" onClick={() => (c.faltanteNota ? void paso(c, "faltante", { nota: null }) : setFaltando({ id: c.id, texto: "" }))}>{c.faltanteNota ? "Ya hay" : "Falta algo"}</button>
                   <button className="boton fantasma chico" onClick={() => setPorImprimir((x) => [...x, { ...c, estacion: estacion.nombre }])}>Imprimir</button>
                   <button className="boton primario" onClick={() => marcar(c, "lista")}>Listo</button>
                 </footer>
@@ -176,7 +203,7 @@ export function Barra({ ajustes, onCerrar }: { ajustes: Ajustes; onCerrar: () =>
             {listas.map((c) => (
               <article key={c.id} className="comanda lista">
                 <header><b>#{c.numero} · {c.cuenta}</b><span>lista</span></header>
-                <footer><button className="enlace" onClick={() => marcar(c, "pendiente")}>Devolver a la cola</button></footer>
+                <footer><button className="boton fantasma chico" onClick={() => void paso(c, "despachar")}>Despachada</button><button className="enlace" onClick={() => marcar(c, "pendiente")}>Devolver a la cola</button></footer>
               </article>
             ))}
           </div>
