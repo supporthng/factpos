@@ -466,9 +466,8 @@ export async function rutasPortal(app: FastifyInstance) {
     // tipo=setup: el instalador completo (FactPOS-Setup.exe); por omisión, el paquete de actualización (.zip)
     const tipo = String((req.query as { tipo?: string }).tipo ?? "");
     if (tipo === "setup") {
-      // ?edicion=farmacia → instalador de esa edición; si no existe (o no se pide), el estándar
-      const ed = String((req.query as { edicion?: string }).edicion ?? "").toLowerCase();
-      const elegido = (ed && v?.ediciones?.[ed]) || v?.setup;
+      // Ya no hay instalador por edición (?edicion=… se ignora): siempre el general
+      const elegido = v?.setup;
       if (!v || !elegido) throw new ErrorNegocio("No hay un instalador publicado para descargar", 404);
       return { version: v.version, nombre: elegido.nombre, url: await urlDescarga(elegido) };
     }
