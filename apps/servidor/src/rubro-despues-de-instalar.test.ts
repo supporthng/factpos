@@ -27,4 +27,11 @@ describe("rubro después de instalar", () => {
     expect(s).toContain('e.id !== "MUEBLERIA" || actual?.id === "MUEBLERIA"');
     expect(leer("apps/admin/src/paginas/DatosEmpresa.tsx")).toContain("Aplicar rubro");
   });
+  it("el portal ya no ofrece instaladores por edición: solo el general y Lite (Mono Caja)", () => {
+    const portal = leer("apps/servidor/src/licencia/portal.ts");
+    expect(portal).toContain("ediciones: {} as Record<string");
+    expect(portal).not.toContain("v?.ediciones?.[ed]");
+    expect(portal).toContain("/^FactPOS-MonoCaja-Setup(-.*)?\\.exe$/i");
+    expect(portal).toContain('["lite", "monocaja", "unapc"]');
+  });
 });

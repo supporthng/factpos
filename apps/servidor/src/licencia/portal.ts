@@ -466,9 +466,8 @@ export async function rutasPortal(app: FastifyInstance) {
     // tipo=setup: el instalador completo (FactPOS-Setup.exe); por omisión, el paquete de actualización (.zip)
     const tipo = String((req.query as { tipo?: string }).tipo ?? "");
     if (tipo === "setup") {
-      // ?edicion=farmacia → instalador de esa edición; si no existe (o no se pide), el estándar
-      const ed = String((req.query as { edicion?: string }).edicion ?? "").toLowerCase();
-      const elegido = (ed && v?.ediciones?.[ed]) || v?.setup;
+      // Ya no hay instalador por edición (?edicion=… se ignora): siempre el general
+      const elegido = v?.setup;
       if (!v || !elegido) throw new ErrorNegocio("No hay un instalador publicado para descargar", 404);
       return { version: v.version, nombre: elegido.nombre, url: await urlDescarga(elegido) };
     }
@@ -487,10 +486,11 @@ export async function rutasPortal(app: FastifyInstance) {
   /** Descarga directa del instalador para probar 15 días (sin licencia ni datos). La instalación llega al portal sola cuando pide su activación. */
   app.get("/licencias/descargar-instalador", async (req, rep) => {
     const v = await ultimaVersion();
-    const ed = String((req.query as { edicion?: string }).edicion ?? "").toLowerCase();
-    const elegido = (ed && v?.ediciones?.[ed]) || v?.setup;
+    // ?tipo=lite → FactPOS Lite (una sola PC); si no, el instalador general. El rubro se elige después de instalar.
+    const lite = ["lite", "monocaja", "unapc"].includes(String((req.query as { tipo?: string }).tipo ?? "").toLowerCase());
+    const elegido = lite ? v?.unaPc : v?.setup;
     if (!v || !elegido) throw new ErrorNegocio("Todavía no hay un instalador publicado", 404);
-    await evento(pool, { tipo: "DEMO_DESCARGA", detalle: { version: v.version, ...(ed && v.ediciones?.[ed] ? { edicion: ed } : {}) } });
+    await evento(pool, { tipo: "DEMO_DESCARGA", detalle: { version: v.version, ...(lite ? { tipo: "lite" } : {}) } });
     return rep.redirect(await urlDescarga(elegido));
   });
 
@@ -1145,12 +1145,9 @@ export async function ultimaVersion(): Promise<Publicada | null> {
       // Instalador solo de Caja (sin servidor ni base de datos)
       caja: (() => { const a = encontrada.rel.assets.find((x) => /^FactPOS-Caja-Setup(-.*)?\.exe$/i.test(x.name)); return a ? { url: a.url, descarga: a.browser_download_url, nombre: a.name } : null; })(),
       // Instalador «Mono Caja» (antes Una PC) para negocios pequeños (servidor + caja + administración sin preguntar qué es el equipo)
-      unaPc: (() => { const a = encontrada.rel.assets.find((x) => /^FactPOS-(?:MonoCaja|UnaPC)-Setup(-.*)?\.exe$/i.test(x.name)); return a ? { url: a.url, descarga: a.browser_download_url, nombre: a.name } : null; })(),
-      // Instaladores por edición (FactPOS-Farmacia-Setup.exe…), por su slug en minúsculas: «farmacia», «auto-detailing»…
-      ediciones: Object.fromEntries(encontrada.rel.assets.flatMap((x) => {
-        const m = x.name.match(/^FactPOS-(?!Caja-|UnaPC-|MonoCaja-|Individual-|Setup)(.+)-Setup\.exe$/i);
-        return m ? [[m[1].toLowerCase(), { url: x.url, descarga: x.browser_download_url, nombre: x.name }]] : [];
-      })) as Record<string, { url: string; descarga: string; nombre: string }> } : null;
+      unaPc: (() => { const a = encontrada.rel.assets.find((x) => /^FactPOS-MonoCaja-Setup(-.*)?\.exe$/i.test(x.name)); return a ? { url: a.url, descarga: a.browser_download_url, nombre: a.name } : null; })(),
+      // Ya no hay instaladores por edición: los instaladores son el general y Lite (Mono Caja). El rubro se elige después de instalar.
+      ediciones: {} as Record<string, { url: string; descarga: string; nombre: string }> } : null;
     motivoVersion = v ? null : "no hay un FactPOS-Instalador-X.Y.Z.zip en «ultima» ni en una publicación vX.Y.Z";
     cacheVersion = { v, t: Date.now() };
     return v;
