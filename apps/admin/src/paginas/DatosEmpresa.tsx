@@ -67,16 +67,50 @@ const TIPOS: [string, string][] = [
   ["AUTOPAINT", "AutoPaint (taller de desabolladura y pintura: recepción, órdenes y materiales)"],
 ];
 
-/** El tipo de negocio lo fijan la instalación y la licencia: aquí solo se muestra. */
+/**
+ * Rubro del negocio. Hay un solo instalador: el rubro se elige aquí, después de instalar, y la administración y la caja muestran solo las funciones
+ * de ese rubro. Mientras el equipo está en prueba se puede elegir y cambiar; con licencia lo define la edición contratada y solo se muestra.
+ */
 function TipoNegocio() {
-  const [tipo, setTipo] = useState<string | null>(null);
-  useEffect(() => { api<{ tipoNegocio: string }>("/central/empresa/tipo-negocio").then((r) => setTipo(r.tipoNegocio)).catch(() => setTipo("TIENDA")); }, []);
-  if (tipo === null) return null;
+  const [d, setD] = useState<{ edicion: string | null; tipoNegocio: string; libre: boolean; rubros: { id: string; nombre: string; lema: string }[] } | null>(null);
+  const [sel, setSel] = useState("");
+  const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" } | null>(null);
+  useEffect(() => {
+    api<NonNullable<typeof d>>("/central/empresa/rubro").then((r) => { setD(r); setSel(r.edicion ?? ""); })
+      .catch(() => api<{ tipoNegocio: string }>("/central/empresa/tipo-negocio").then((r) => setD({ edicion: null, tipoNegocio: r.tipoNegocio, libre: false, rubros: [] })).catch(() => setD(null)));
+  }, []);
+  if (!d) return null;
+  const nombreActual = d.rubros.find((r) => r.id === d.edicion)?.nombre ?? TIPOS.find(([v]) => v === d.tipoNegocio)?.[1] ?? d.tipoNegocio;
+  if (!d.libre) {
+    return (
+      <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
+        <h3 style={{ marginTop: 0 }}>Rubro del negocio</h3>
+        <p style={{ margin: "0 0 6px" }}><b>{nombreActual}</b></p>
+        <p className="suave" style={{ margin: 0 }}>Lo define su licencia: solo están activas las funciones de este rubro. No se cambia desde el programa; si necesita otro, comuníquese con FactPOS.</p>
+      </div>
+    );
+  }
+  const aplicar = async () => {
+    setMsg(null);
+    try {
+      await api("/central/empresa/rubro", { metodo: "PUT", cuerpo: { edicion: sel } });
+      setMsg({ t: "Rubro aplicado. Se recarga la pantalla para mostrar sus funciones…", tipo: "ok" });
+      setTimeout(() => location.reload(), 900);
+    } catch (e) { setMsg({ t: (e as Error).message, tipo: "error" }); }
+  };
   return (
     <div className="tarjeta" style={{ maxWidth: 860, marginTop: 14 }}>
-      <h3 style={{ marginTop: 0 }}>Tipo de negocio</h3>
-      <p style={{ margin: "0 0 6px" }}><b>{TIPOS.find(([v]) => v === tipo)?.[1] ?? tipo}</b></p>
-      <p className="suave" style={{ margin: 0 }}>Se definió al instalar y lo confirma su licencia: solo están activas las funciones de este tipo de negocio. No se cambia desde el programa; si necesita otro, comuníquese con FactPOS.</p>
+      <h3 style={{ marginTop: 0 }}>Rubro del negocio</h3>
+      <p className="suave" style={{ margin: "0 0 8px" }}>Elija el rubro y el programa muestra las funciones que le corresponden. Puede cambiarlo mientras esté en prueba; al activar su licencia, la edición contratada lo define.</p>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <select value={sel} onChange={(e) => setSel(e.target.value)} aria-label="Rubro del negocio">
+          {d.edicion === null && <option value="">Elegir…</option>}
+          {d.rubros.map((r) => <option key={r.id} value={r.id}>{r.nombre}</option>)}
+        </select>
+        <button className="boton primario" onClick={aplicar} disabled={!sel || sel === d.edicion}>Aplicar rubro</button>
+        {msg && <Aviso texto={msg.t} tipo={msg.tipo} />}
+      </div>
+      {sel && <p className="suave" style={{ margin: "8px 0 0" }}>{d.rubros.find((r) => r.id === sel)?.lema}</p>}
     </div>
   );
 }

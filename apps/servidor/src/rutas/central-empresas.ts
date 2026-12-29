@@ -142,7 +142,7 @@ export async function rutasCentralEmpresas(app: FastifyInstance) {
     const ecfListo = !!cert && (diasCert ?? -1) >= 0 && !!fis && fis.transmisor !== "SIMULADO";
     const pasos: Paso[] = [
       { id: "empresa", titulo: "Datos de la empresa", ir: "empresa", listo: faltaDatos.length === 0,
-        detalle: "Nombre, RNC y dirección del emisor. Salen en las facturas y en los comprobantes.",
+        detalle: `Nombre, RNC y dirección del emisor. Salen en las facturas y en los comprobantes.${lic?.token ? "" : " Aquí también elige el rubro de su negocio."}`,
         estado: faltaDatos.length ? `Falta: ${faltaDatos.join(", ")}` : emp?.razon_social },
     ];
     if (config.modo !== "portal") {

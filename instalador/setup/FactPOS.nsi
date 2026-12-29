@@ -27,6 +27,7 @@ RequestExecutionLevel admin
 !ifndef SALIDA
   !define SALIDA "FactPOS-Setup.exe"
 !endif
+; Sin preguntar el rubro (el instalador general y Lite): -DSIN_RUBRO=1; el rubro se elige después en la Administración.
 ; Instalador de UNA edición (p. ej. -DNEGOCIO_FIJO=FARMACIA -DNOMBRE="FactPOS Farmacia"): no pregunta el tipo de negocio
 ; y lleva el nombre de la edición. Es el mismo programa; la licencia sigue decidiendo la edición al activar.
 !ifndef NOMBRE
@@ -550,6 +551,10 @@ FunctionEnd
 ; Solo donde se instala el servidor principal: define qué funciones quedan activas (las de los demás tipos quedan apagadas).
 ; Las cajas y las sucursales toman el tipo del servidor. El cliente no lo cambia después: lo fija la instalación y la licencia.
 Function PaginaNegocio
+!ifdef SIN_RUBRO
+  ; Un solo instalador: no pregunta el rubro. Se elige después, en la Administración (Datos de la empresa), y la licencia lo confirma.
+  Abort
+!endif
 !ifdef NEGOCIO_FIJO
   StrCpy $Negocio "${NEGOCIO_FIJO}"
   Abort
@@ -631,6 +636,9 @@ FunctionEnd
 ; Sobre cualquier tipo de negocio: taller o lavado de vehículos, gomera (neumáticos) y salón (citas y servicios). El instalador de una edición
 ; las trae ya definidas (MODULOS_FIJO) y no pregunta.
 Function PaginaModulos
+!ifdef SIN_RUBRO
+  Abort
+!endif
 !ifdef NEGOCIO_FIJO
   !ifdef MODULOS_FIJO
     StrCpy $Modulos "${MODULOS_FIJO}"
