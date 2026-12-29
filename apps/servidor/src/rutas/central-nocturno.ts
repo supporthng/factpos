@@ -155,6 +155,95 @@ export async function rutasNocturno(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // ------------------------------------------------------------------------------------------------ Tragos en ml (recetas y botellas abiertas)
+  /** Productos para armar recetas: tragos o cócteles que se venden y botellas (con volumen en ml) de las que salen. */
+  app.get("/central/nocturno/productos-ml", async (req) => {
+    const { buscar, soloBotellas } = z.object({ buscar: z.string().trim().max(40).optional(), soloBotellas: z.coerce.boolean().optional() }).parse(req.query);
+    return (await pool.query(
+      `SELECT pr.id AS "presentacionId", p.nombre || CASE WHEN pr.es_principal THEN '' ELSE ' · ' || pr.nombre END AS nombre, p.volumen_ml::text AS "volumenMl", p.costo_promedio::text AS costo
+         FROM presentaciones pr JOIN productos p ON p.id = pr.producto_id
+        WHERE p.empresa_id = $1 AND p.activo AND ($2::text IS NULL OR p.nombre ILIKE '%' || $2 || '%') AND (NOT COALESCE($3::boolean, false) OR COALESCE(p.volumen_ml, 0) > 0)
+        ORDER BY p.nombre, pr.es_principal DESC LIMIT 40`, [empresaDe(req), buscar || null, soloBotellas ?? false])).rows;
+  });
+  app.get("/central/nocturno/recetas", async (req) => {
+    return (await pool.query(
+      `SELECT r.id, r.presentacion_id AS "presentacionId", r.nombre, r.activo,
+              COALESCE((SELECT json_agg(json_build_object('presentacionId', i.ingrediente_presentacion_id, 'producto', ip.nombre, 'ml', i.ml::text) ORDER BY ip.nombre)
+                          FROM disco_receta_items i JOIN presentaciones x ON x.id = i.ingrediente_presentacion_id JOIN productos ip ON ip.id = x.producto_id WHERE i.receta_id = r.id), '[]'::json) AS ingredientes
+         FROM disco_recetas r WHERE r.empresa_id = $1 ORDER BY r.nombre`, [empresaDe(req)])).rows;
+  });
+  /** Crea o reemplaza la receta de un trago o cóctel. Cada ingrediente debe ser una botella con volumen (ml) definido en su ficha. */
+  app.put("/central/nocturno/recetas", async (req) => {
+    const b = z.object({
+      presentacionId: uuid, nombre: z.string().trim().min(2).max(80), activo: z.boolean().default(true),
+      ingredientes: z.array(z.object({ presentacionId: uuid, ml: z.coerce.number().positive().max(5000) })).min(1, "Agregue al menos un ingrediente").max(20),
+    }).parse(req.body);
+    if (new Set(b.ingredientes.map((i) => i.presentacionId)).size !== b.ingredientes.length) throw new ErrorNegocio("Un ingrediente está repetido");
+    return enTransaccion(async (c) => {
+      const ids = [b.presentacionId, ...b.ingredientes.map((i) => i.presentacionId)];
+      const ok = (await c.query("SELECT pr.id FROM presentaciones pr JOIN productos p ON p.id = pr.producto_id WHERE p.empresa_id = $1 AND pr.id = ANY($2::uuid[])", [empresaDe(req), ids])).rowCount;
+      if (ok !== new Set(ids).size) throw new ErrorNegocio("Algún producto no existe en esta empresa", 404);
+      const sinMl = (await c.query<{ nombre: string }>(
+        `SELECT p.nombre FROM presentaciones pr JOIN productos p ON p.id = pr.producto_id WHERE pr.id = ANY($1::uuid[]) AND COALESCE(p.volumen_ml, 0) <= 0`, [b.ingredientes.map((i) => i.presentacionId)])).rows[0];
+      if (sinMl) throw new ErrorNegocio(`«${sinMl.nombre}» no tiene el volumen de la botella (ml) en su ficha`);
+      const id = (await c.query<{ id: string }>(
+        `INSERT INTO disco_recetas (id, empresa_id, presentacion_id, nombre, activo) VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT (empresa_id, presentacion_id) DO UPDATE SET nombre = EXCLUDED.nombre, activo = EXCLUDED.activo RETURNING id`, [uuidv7(), empresaDe(req), b.presentacionId, b.nombre, b.activo])).rows[0].id;
+      await c.query("DELETE FROM disco_receta_items WHERE receta_id = $1", [id]);
+      for (const i of b.ingredientes) await c.query("INSERT INTO disco_receta_items (receta_id, ingrediente_presentacion_id, ml) VALUES ($1,$2,$3)", [id, i.presentacionId, i.ml]);
+      return { id };
+    });
+  });
+  /** Conteo físico de las botellas abiertas (ml) al abrir o al cerrar la noche. */
+  app.put("/central/nocturno/noche/:id/conteo-ml", async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const b = z.object({ momento: z.enum(["APERTURA", "CIERRE"]), items: z.array(z.object({ presentacionId: uuid, ml: z.coerce.number().min(0).max(1000000) })).min(1).max(200) }).parse(req.body);
+    await enTransaccion(async (c) => {
+      const e = (await c.query("SELECT 1 FROM disco_eventos e JOIN sucursales s ON s.id = e.sucursal_id WHERE e.id = $1 AND s.empresa_id = $2 AND ($3::uuid[] IS NULL OR s.id = ANY($3::uuid[]))", [id, empresaDe(req), sucursalesDe(req)])).rowCount;
+      if (!e) throw new ErrorNegocio("Noche no encontrada", 404);
+      for (const i of b.items) await c.query(
+        `INSERT INTO disco_conteo_ml (id, evento_id, presentacion_id, momento, ml, usuario_id) VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (evento_id, presentacion_id, momento) DO UPDATE SET ml = EXCLUDED.ml, usuario_id = EXCLUDED.usuario_id, creado_en = now()`, [uuidv7(), id, i.presentacionId, b.momento, i.ml, usuarioDe(req)]);
+    });
+    return { ok: true };
+  });
+  /**
+   * Consumo teórico de cada botella en la noche (lo vendido de cada receta × sus ml) contra el conteo físico:
+   * esperado al cierre = apertura − consumo; diferencia = cierre contado − esperado (negativa = falta licor). Solo cuenta lo vendido en cuentas (mesas).
+   */
+  app.get("/central/nocturno/consumo-ml", async (req) => {
+    const { nocheId, sucursalId } = z.object({ nocheId: uuid.optional(), sucursalId: uuid.optional() }).parse(req.query);
+    const suc = await sucursalValida(req, sucursalId);
+    const noche = (await pool.query<{ id: string; nombre: string; estado: string }>(
+      `SELECT e.id, e.nombre, e.estado FROM disco_eventos e WHERE e.sucursal_id = $1 AND ($2::uuid IS NULL OR e.id = $2) ORDER BY e.abierto_en DESC LIMIT 1`, [suc, nocheId ?? null])).rows[0];
+    if (!noche) return { noche: null, botellas: [] };
+    const filas = (await pool.query<{ presentacionId: string; producto: string; volumenMl: string; costo: string | null; consumoMl: string; apertura: string | null; cierre: string | null }>(
+      `WITH vend AS (
+         SELECT i.ingrediente_presentacion_id AS pid, SUM(cl.cantidad * i.ml) AS ml
+           FROM cuenta_lineas cl JOIN cuentas c ON c.id = cl.cuenta_id JOIN ventas v ON v.id = cl.venta_id JOIN disco_eventos e ON e.id = $1
+           JOIN disco_recetas r ON r.presentacion_id = cl.presentacion_id AND r.activo AND r.empresa_id = $2 JOIN disco_receta_items i ON i.receta_id = r.id
+          WHERE c.sucursal_id = e.sucursal_id AND NOT cl.anulada AND v.creado_en >= e.abierto_en AND v.creado_en <= COALESCE(e.cerrado_en, now())
+            AND NOT EXISTS (SELECT 1 FROM ventas nc WHERE nc.venta_origen_id = v.id)
+          GROUP BY i.ingrediente_presentacion_id)
+       SELECT x.pid AS "presentacionId", p.nombre AS producto, p.volumen_ml::text AS "volumenMl", p.costo_promedio::text AS costo, COALESCE(vend.ml, 0)::text AS "consumoMl",
+              (SELECT ml::text FROM disco_conteo_ml WHERE evento_id = $1 AND presentacion_id = x.pid AND momento = 'APERTURA') AS apertura,
+              (SELECT ml::text FROM disco_conteo_ml WHERE evento_id = $1 AND presentacion_id = x.pid AND momento = 'CIERRE') AS cierre
+         FROM (SELECT DISTINCT i.ingrediente_presentacion_id AS pid FROM disco_receta_items i JOIN disco_recetas r ON r.id = i.receta_id WHERE r.empresa_id = $2 AND r.activo) x
+         JOIN presentaciones pr ON pr.id = x.pid JOIN productos p ON p.id = pr.producto_id LEFT JOIN vend ON vend.pid = x.pid ORDER BY p.nombre`, [noche.id, empresaDe(req)])).rows;
+    const botellas = filas.map((f) => {
+      const consumo = new Decimal(f.consumoMl), vol = new Decimal(f.volumenMl);
+      const esperado = f.apertura !== null ? new Decimal(f.apertura).minus(consumo) : null;
+      const diferencia = esperado && f.cierre !== null ? new Decimal(f.cierre).minus(esperado) : null;
+      const costoMl = f.costo ? new Decimal(f.costo).div(vol) : null;
+      return {
+        presentacionId: f.presentacionId, producto: f.producto, volumenMl: f.volumenMl, consumoMl: consumo.toFixed(0), botellasEquivalentes: consumo.div(vol).toFixed(2),
+        apertura: f.apertura, cierre: f.cierre, esperado: esperado?.toFixed(0) ?? null, diferencia: diferencia?.toFixed(0) ?? null,
+        valorDiferencia: diferencia && costoMl ? diferencia.times(costoMl).toDecimalPlaces(2).toFixed(2) : null,
+      };
+    });
+    return { noche: { id: noche.id, nombre: noche.nombre, estado: noche.estado }, botellas };
+  });
+
   // ------------------------------------------------------------------------------------------------ Entradas con código QR
   const ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sin 0/O ni 1/I para que se lea bien
   const codigoTicket = () => "TK" + Array.from({ length: 10 }, () => ABC[randomInt(ABC.length)]).join("");

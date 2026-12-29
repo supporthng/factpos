@@ -30,7 +30,7 @@ const whatsapp = (tel: string, texto: string) => {
 };
 
 export function Nocturno() {
-  const [pestana, setPestana] = useState<"puerta" | "pulseras" | "botellas" | "reservas" | "promotores" | "comisiones" | "entradas" | "qr">("puerta");
+  const [pestana, setPestana] = useState<"puerta" | "pulseras" | "botellas" | "reservas" | "promotores" | "comisiones" | "entradas" | "qr" | "ml">("puerta");
   const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" } | null>(null);
   const aviso: Aviso_ = (t, tipo = "ok") => setMsg({ t, tipo });
   return (
@@ -38,7 +38,7 @@ export function Nocturno() {
       <Encabezado titulo="Discoteca" descripcion="Abra la noche, cuente la puerta con su aforo, guarde las botellas que sobran y reciba reservas de mesa con depósito." />
       {msg && <Aviso texto={msg.t} tipo={msg.tipo} />}
       <div className="fila-acciones" style={{ marginBottom: 10 }}>
-        {([["puerta", "Puerta"], ["pulseras", "Pulseras"], ["botellas", "Botellas guardadas"], ["reservas", "Reservas"], ["qr", "Entradas QR"], ["promotores", "Promotores"], ["comisiones", "Meseros"], ["entradas", "Tipos de entrada"]] as const).map(([id, t]) =>
+        {([["puerta", "Puerta"], ["pulseras", "Pulseras"], ["botellas", "Botellas guardadas"], ["ml", "Tragos (ml)"], ["reservas", "Reservas"], ["qr", "Entradas QR"], ["promotores", "Promotores"], ["comisiones", "Meseros"], ["entradas", "Tipos de entrada"]] as const).map(([id, t]) =>
           <button key={id} className={"boton" + (pestana === id ? " primario" : "")} onClick={() => { setPestana(id); setMsg(null); }}>{t}</button>)}
       </div>
       {pestana === "puerta" && <Puerta aviso={aviso} />}
@@ -46,6 +46,7 @@ export function Nocturno() {
       {pestana === "qr" && <EntradasQR aviso={aviso} />}
       {pestana === "promotores" && <Promotores aviso={aviso} />}
       {pestana === "botellas" && <Botellas aviso={aviso} />}
+      {pestana === "ml" && <TragosMl aviso={aviso} />}
       {pestana === "reservas" && <Reservas aviso={aviso} />}
       {pestana === "comisiones" && <Comisiones aviso={aviso} />}
       {pestana === "entradas" && <Entradas aviso={aviso} />}
@@ -749,6 +750,99 @@ function EntradasQR({ aviso }: { aviso: Aviso_ }) {
         ))}
       </div>
       {!datos.length && !lista.cargando && <p className="suave">No hay entradas emitidas para hoy.</p>}
+    </>
+  );
+}
+// ------------------------------------------------------------------------------------------------------------------ Tragos en ml (recetas y botellas abiertas)
+interface RecetaMl { id: string; presentacionId: string; nombre: string; activo: boolean; ingredientes: { presentacionId: string; producto: string; ml: string }[] }
+interface ProdMl { presentacionId: string; nombre: string; volumenMl: string | null }
+interface BotellaMl { presentacionId: string; producto: string; volumenMl: string; consumoMl: string; botellasEquivalentes: string; apertura: string | null; cierre: string | null; esperado: string | null; diferencia: string | null; valorDiferencia: string | null }
+
+function TragosMl({ aviso }: { aviso: Aviso_ }) {
+  const recetas = useDatos<RecetaMl[]>("/central/nocturno/recetas");
+  const consumo = useDatos<{ noche: { id: string; nombre: string; estado: string } | null; botellas: BotellaMl[] }>("/central/nocturno/consumo-ml");
+  const [editando, setEditando] = useState<{ trago: ProdMl | null; nombre: string; ings: { p: ProdMl; ml: string }[] } | null>(null);
+  const [qTrago, setQTrago] = useState("");
+  const [qBot, setQBot] = useState("");
+  const tragos = useDatos<ProdMl[]>(editando && !editando.trago && qTrago.trim().length >= 2 ? `/central/nocturno/productos-ml?buscar=${encodeURIComponent(qTrago.trim())}` : null, [qTrago]);
+  const botellas = useDatos<ProdMl[]>(editando && qBot.trim().length >= 2 ? `/central/nocturno/productos-ml?soloBotellas=true&buscar=${encodeURIComponent(qBot.trim())}` : null, [qBot]);
+  const [conteo, setConteo] = useState<Record<string, string>>({});
+  const [momento, setMomento] = useState<"APERTURA" | "CIERRE">("APERTURA");
+  const guardar = async () => {
+    if (!editando?.trago) return;
+    try {
+      await api("/central/nocturno/recetas", { metodo: "PUT", cuerpo: { presentacionId: editando.trago.presentacionId, nombre: editando.nombre.trim() || editando.trago.nombre, ingredientes: editando.ings.map((i) => ({ presentacionId: i.p.presentacionId, ml: num(i.ml) })) } });
+      aviso("Receta guardada."); setEditando(null); setQTrago(""); setQBot(""); void recetas.recargar(); void consumo.recargar();
+    } catch (e) { aviso((e as Error).message, "error"); }
+  };
+  const contar = async () => {
+    const n = consumo.datos?.noche;
+    if (!n) return;
+    const items = Object.entries(conteo).filter(([, v]) => v.trim() !== "").map(([presentacionId, v]) => ({ presentacionId, ml: num(v) }));
+    if (!items.length) return;
+    try { await api(`/central/nocturno/noche/${n.id}/conteo-ml`, { metodo: "PUT", cuerpo: { momento, items } }); aviso(`Conteo de ${momento === "APERTURA" ? "apertura" : "cierre"} guardado.`); setConteo({}); void consumo.recargar(); }
+    catch (e) { aviso((e as Error).message, "error"); }
+  };
+  const ml = (v: string | null) => (v === null ? "—" : `${Number(v).toLocaleString("es-DO")} ml`);
+  return (
+    <>
+      <p className="suave" style={{ maxWidth: 760 }}>Defina cuántos ml lleva cada trago o cóctel. Al cerrar la noche, el sistema calcula cuánto licor debió salir de cada botella y lo compara con lo que usted cuenta. Es solo control: no cambia cómo se descuenta el inventario. La botella debe tener su volumen (ml) en la ficha del producto.</p>
+      <div className="fila-acciones" style={{ marginBottom: 10 }}><button className="boton primario" onClick={() => setEditando({ trago: null, nombre: "", ings: [] })}>Nueva receta</button></div>
+      {editando && (
+        <div className="panel" style={{ marginBottom: 12, maxWidth: 720 }}>
+          {!editando.trago ? <>
+            <label className="campo"><span>Trago o cóctel que se vende</span><input autoFocus placeholder="Buscar producto (mínimo 2 letras)" value={qTrago} onChange={(e) => setQTrago(e.target.value)} /></label>
+            {(tragos.datos ?? []).map((p) => <button key={p.presentacionId} className="boton chico" style={{ margin: "0 6px 6px 0" }} onClick={() => setEditando({ ...editando, trago: p, nombre: p.nombre })}>{p.nombre}</button>)}
+          </> : <>
+            <h4 style={{ marginTop: 0 }}>{editando.trago.nombre}</h4>
+            {editando.ings.map((i, k) => (
+              <div key={i.p.presentacionId} className="fila-acciones" style={{ marginBottom: 6 }}>
+                <span style={{ flex: 1 }}>{i.p.nombre} <span className="suave pequeno">({ml(i.p.volumenMl)} la botella)</span></span>
+                <input className="numero" style={{ width: 90 }} inputMode="decimal" value={i.ml} onChange={(e) => setEditando({ ...editando, ings: editando.ings.map((x, j) => (j === k ? { ...x, ml: e.target.value.replace(/[^\d.]/g, "") } : x)) })} /> <span className="suave">ml</span>
+                <button className="boton chico" onClick={() => setEditando({ ...editando, ings: editando.ings.filter((_, j) => j !== k) })}>Quitar</button>
+              </div>
+            ))}
+            <label className="campo"><span>Agregar botella</span><input placeholder="Buscar botella (ron, whisky…)" value={qBot} onChange={(e) => setQBot(e.target.value)} /></label>
+            {(botellas.datos ?? []).map((p) => <button key={p.presentacionId} className="boton chico" style={{ margin: "0 6px 6px 0" }} disabled={editando.ings.some((i) => i.p.presentacionId === p.presentacionId)}
+              onClick={() => { setEditando({ ...editando, ings: [...editando.ings, { p, ml: "50" }] }); setQBot(""); }}>{p.nombre}</button>)}
+            <div className="fila-acciones" style={{ marginTop: 8 }}>
+              <button className="boton primario" disabled={!editando.ings.length || editando.ings.some((i) => num(i.ml) <= 0)} onClick={() => void guardar()}>Guardar receta</button>
+              <button className="boton" onClick={() => setEditando(null)}>Cancelar</button>
+            </div>
+          </>}
+          {!editando.trago && <button className="boton" style={{ marginTop: 6 }} onClick={() => setEditando(null)}>Cancelar</button>}
+        </div>
+      )}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))", gap: 10, marginBottom: 16 }}>
+        {(recetas.datos ?? []).map((r) => (
+          <div key={r.id} className="tarjeta" style={{ margin: 0 }}>
+            <b>{r.nombre}</b>
+            {r.ingredientes.map((i) => <div key={i.presentacionId} className="pequeno">{Number(i.ml)} ml · {i.producto}</div>)}
+          </div>
+        ))}
+      </div>
+      {!(recetas.datos ?? []).length && !recetas.cargando && <p className="suave">Todavía no hay recetas.</p>}
+      <h3>Botellas de la noche{consumo.datos?.noche ? ` · ${consumo.datos.noche.nombre}` : ""}</h3>
+      {!consumo.datos?.noche && <p className="suave">No hay una noche registrada todavía.</p>}
+      {consumo.datos?.noche && !consumo.datos.botellas.length && <p className="suave">Cuando haya recetas, aquí sale cada botella con lo que debió salir y lo que hay.</p>}
+      {!!consumo.datos?.botellas.length && <>
+        <div className="fila-acciones" style={{ marginBottom: 8 }}>
+          <button className={"boton" + (momento === "APERTURA" ? " primario" : "")} onClick={() => setMomento("APERTURA")}>Contar al abrir</button>
+          <button className={"boton" + (momento === "CIERRE" ? " primario" : "")} onClick={() => setMomento("CIERRE")}>Contar al cerrar</button>
+          <button className="boton" onClick={() => void contar()} disabled={!Object.values(conteo).some((v) => v.trim() !== "")}>Guardar conteo</button>
+        </div>
+        <div style={{ overflowX: "auto" }}>
+          <table className="tabla"><thead><tr><th>Botella</th><th>Abrió con</th><th>Debió salir</th><th>Debe quedar</th><th>Quedó</th><th>Diferencia</th><th>Contar ({momento === "APERTURA" ? "abrir" : "cerrar"}, ml)</th></tr></thead>
+            <tbody>{consumo.datos.botellas.map((b) => (
+              <tr key={b.presentacionId}>
+                <td>{b.producto}<div className="suave pequeno">{ml(b.volumenMl)} la botella</div></td><td>{ml(b.apertura)}</td>
+                <td>{ml(b.consumoMl)}<div className="suave pequeno">{b.botellasEquivalentes} botellas</div></td><td>{ml(b.esperado)}</td><td>{ml(b.cierre)}</td>
+                <td style={{ color: b.diferencia && Number(b.diferencia) < 0 ? "#b91c1c" : undefined, fontWeight: 600 }}>{b.diferencia === null ? "—" : `${Number(b.diferencia) > 0 ? "+" : ""}${Number(b.diferencia).toLocaleString("es-DO")} ml`}{b.valorDiferencia && Number(b.valorDiferencia) !== 0 ? <div className="pequeno">{dinero(b.valorDiferencia)}</div> : null}</td>
+                <td><input className="numero" style={{ width: 90 }} inputMode="decimal" value={conteo[b.presentacionId] ?? ""} onChange={(e) => setConteo({ ...conteo, [b.presentacionId]: e.target.value.replace(/[^\d.]/g, "") })} /></td>
+              </tr>))}</tbody></table>
+        </div>
+        <p className="suave pequeno">Diferencia negativa = falta licor (derrame, cortesía sin registrar o pérdida). Solo cuenta lo vendido en cuentas de mesa; las botellas completas que se venden cerradas no entran aquí.</p>
+      </>}
     </>
   );
 }
