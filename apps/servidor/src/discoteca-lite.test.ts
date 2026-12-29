@@ -28,8 +28,8 @@ describe("FactPOS Discoteca Lite", () => {
     lic.plan = "Onetech Emprendedores"; lic.edicion = "DISCOTECA";
     expect(await esDiscotecaLite()).toBe(true);
     expect(LIMITES_DISCOTECA_LITE.ecfMes).toBe(LIMITES_EMPRENDEDORES.ecfMes);
-    await expect(verificarCupoUsuario(conteo(9), "e1")).resolves.toBeUndefined();
-    await expect(verificarCupoUsuario(conteo(10), "e1")).rejects.toThrow("permite 10 usuarios");
+    await expect(verificarCupoUsuario(conteo(4), "e1")).resolves.toBeUndefined();
+    await expect(verificarCupoUsuario(conteo(5), "e1")).rejects.toThrow("permite 5 usuarios");
   });
   it("sin plan Emprendedores la edición Discoteca no cambia nada", async () => {
     lic.plan = "Comercio"; lic.edicion = "DISCOTECA";

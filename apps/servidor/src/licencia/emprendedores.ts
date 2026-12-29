@@ -16,7 +16,7 @@ export const LIMITES_EMPRENDEDORES = { ecfMes: 250, usuarios: 3, avisoEcf: 200 }
  * FactPOS Discoteca Lite: el mismo plan Emprendedores con la edición Discoteca. Igual que Lite (250 e-CF al mes, un solo
  * administrador, un servidor), pero con más usuarios: la caja, la puerta, la barra y las meseras con su terminal.
  */
-export const LIMITES_DISCOTECA_LITE = { ecfMes: 250, usuarios: 10, avisoEcf: 200 } as const;
+export const LIMITES_DISCOTECA_LITE = { ecfMes: 250, usuarios: 5, avisoEcf: 200 } as const;
 
 /** En el celular, con este plan, solo se ve el resumen de ventas (por hora, formas de pago y más vendidos) y los reportes de ventas. */
 export const SECCIONES_MOVIL_LITE = ["resumen", "reportes"] as const;
