@@ -3,7 +3,7 @@ const AccesoRemoto = lazy(() => import("./paginas/AccesoRemoto").then((m) => ({ 
 import { AvisoAcceso } from "./AvisoAcceso";
 import { AvisoVencimientos } from "./paginas/Farmacia";
 import { seccionDisponible } from "@factpos/compartido";
-import { fijarTituloDeTipo } from "./titulo";
+import { fijarTituloDeTipo, olvidarTipoRecordado } from "./titulo";
 import { AvisoActualizacion } from "./AvisoActualizacion";
 import { SolicitarDispositivo } from "./SolicitarDispositivo";
 import { PaginaInstalar } from "./PaginaInstalar";
@@ -738,6 +738,7 @@ function PrimerUso({ servidor, pideClave, onListo }: { servidor: string; pideCla
   const [msg, setMsg] = useState("");
   const [trabajando, setTrabajando] = useState(false);
   const set = (k: keyof typeof d, v: string) => setD((x) => ({ ...x, [k]: v }));
+  useEffect(() => { olvidarTipoRecordado(); }, []);   // instalación nueva: no arrastrar el rubro de una instalación anterior
   const crear = async (e: React.FormEvent) => {
     e.preventDefault(); setMsg("");
     if (d.clave.length < 8) return setMsg("La contraseña debe tener al menos 8 caracteres");
