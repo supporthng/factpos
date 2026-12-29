@@ -6,7 +6,7 @@ import { pool, enTransaccion, ErrorNegocio } from "../db.js";
 import { crearToken, puedeAdministrar, verificarClave } from "../sesion.js";
 import type { PoolClient } from "pg";
 import { sesionAdmin } from "./sesion.js";
-import { esPlanEmprendedores } from "../licencia/emprendedores.js";
+import { esDiscotecaLite, esPlanEmprendedores } from "../licencia/emprendedores.js";
 
 /**
  * Empresas enlazadas: cada RNC es una empresa aparte (catálogo, usuarios, NCF y reportes propios).
@@ -184,7 +184,9 @@ export async function rutasCentralEmpresas(app: FastifyInstance) {
     );
     // Plan Emprendedores (FactPOS Lite): una sola caja y menú reducido; no se muestran pasos que llevan a pantallas que ese plan no tiene
     if (await esPlanEmprendedores()) {
+      // Discoteca Lite sí arma sus terminales (meseras, barra, puerta): conserva el paso de cajas
       const fuera = new Set(["cajas", "salon", "marca", "correo"]);
+      if (await esDiscotecaLite()) fuera.delete("cajas");
       for (let i = pasos.length - 1; i >= 0; i--) if (fuera.has(pasos[i].id)) pasos.splice(i, 1);
     }
     const necesarios = pasos.filter((x) => !x.opcional);
