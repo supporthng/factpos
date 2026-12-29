@@ -68,6 +68,8 @@ describe("Acceso entre la caja y la administración (todo en uno)", () => {
     expect(App).toContain("const SECCIONES_LITE = new Set([");
     expect(App).toContain("(!cfgMovil?.soloConsulta || enLite(s.id, modulos)) &&");
     expect(App).toContain("SECCIONES_LITE.has(id) || SECCIONES_LITE_RUBRO.has(id)");
+    expect(App).toMatch(/SECCIONES_LITE = new Set\([^)]*"ofertas"/);          // las ofertas sí van en Lite
+    expect(App).not.toMatch(/SECCIONES_LITE = new Set\([^)]*"traspasos"/);    // los traspasos no (una sola sucursal)
     for (const id of ["vender", "compras", "inventario", "ajustes", "cxc", "cierres", "cotizaciones"]) expect(App).toMatch(new RegExp(`SECCIONES_LITE = new Set\\([^)]*"${id}"`));
   });
   it("la puesta en marcha no lleva a pantallas que el plan Emprendedores no tiene", () => {
@@ -114,6 +116,6 @@ describe("FactPOS Lite: básico de cada rubro y una sola caja", () => {
     const i = a.indexOf("const SECCIONES_LITE_RUBRO");
     const bloque = a.slice(i, i + 400);
     for (const id of ["farmacia", "nocturno", "lavado", "lavanderia", "gomera", "boutique", "salon"]) expect(bloque).toContain(`"${id}"`);
-    for (const fuera of ["precios", "ofertas", "traspasos", "kardex", "impuestos", "padron", "certificacion", "correo", "accesoremoto"]) expect(bloque).not.toContain(`"${fuera}"`);
+    for (const fuera of ["precios", "traspasos", "kardex", "impuestos", "padron", "certificacion", "correo", "accesoremoto"]) expect(bloque).not.toContain(`"${fuera}"`);
   });
 });

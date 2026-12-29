@@ -191,7 +191,7 @@ const SECCIONES = [
   { id: "incidentes", titulo: "Incidentes y soporte", grupo: "Sistema", C: Incidentes, i: "incidentes", p: ["admin.config"] },
 ] as const;
 /** Plan Emprendedores (FactPOS Lite): menú reducido, solo vender, inventario, compras, por cobrar y lo básico del negocio. */
-const SECCIONES_LITE = new Set(["resumen", "puesta", "vender", "consultaexistencias", "porcobrar", "facturas", "cotizaciones", "clientela", "productos", "inventario", "compras", "proveedores", "gastos", "ajustes", "cxc", "cierres", "caja", "fiscal", "ncf", "reportes", "empresa", "usuarios", "formatos", "respaldos", "licencia", "seguridad", "actualizaciones"]);
+const SECCIONES_LITE = new Set(["resumen", "puesta", "vender", "consultaexistencias", "porcobrar", "facturas", "cotizaciones", "clientela", "productos", "ofertas", "inventario", "compras", "proveedores", "gastos", "ajustes", "cxc", "cierres", "caja", "fiscal", "ncf", "reportes", "empresa", "usuarios", "formatos", "respaldos", "licencia", "seguridad", "actualizaciones"]);
 /** Discoteca Lite: además de lo anterior, la discoteca y lo que necesita para armar sus terminales (meseras, barra, puerta) y sus impresoras. Solo se ve si la empresa tiene el módulo Discoteca. */
 const SECCIONES_LITE_NOCTURNO = new Set(["nocturno", "sucursales", "equipos"]);
 /**
