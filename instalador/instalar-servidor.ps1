@@ -410,8 +410,16 @@ if ($pgPropio) {
     icacls $archivoClave /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" 2>$null | Out-Null
     Write-Host "   Falta ${archivoClave}: la base de datos de FactPOS sigue ahí; se le fija una clave nueva y se conservan los datos." -ForegroundColor Yellow
   }
-  $pgPropio = AsegurarPuertoPropio $pgPropio
-  Listo "Se usa el PostgreSQL de FactPOS ya instalado ($($pgPropio.Servicio), puerto $($pgPropio.Puerto))"
+  try {
+    $pgPropio = AsegurarPuertoPropio $pgPropio
+    Listo "Se usa el PostgreSQL de FactPOS ya instalado ($($pgPropio.Servicio), puerto $($pgPropio.Puerto))"
+  } catch {
+    # El PostgreSQL viejo no responde (restos de otra instalación): se instala el propio de FactPOS aparte, en un puerto libre.
+    Write-Host "   $($_.Exception.Message)" -ForegroundColor Yellow
+    Write-Host "   No se pudo usar ese PostgreSQL: FactPOS instala el suyo aparte." -ForegroundColor Yellow
+    $PuertoPostgres = 0
+    $pgPropio = InstalarPostgresIncluido
+  }
 } else {
   $otros = @(ServiciosPostgres | ForEach-Object { $_.Name })
   if ($otros.Count) { Write-Host "   Este equipo ya tiene otro PostgreSQL ($($otros -join ', ')): no se toca; FactPOS instala el suyo aparte." -ForegroundColor Yellow }
