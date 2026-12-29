@@ -24,3 +24,9 @@ export function fijarTituloDeTipo(tipo: string) {
 
 const recordado = leer();
 if (recordado) fijarTituloBase(tituloPorTipo(recordado));
+
+/** Instalación nueva (todavía sin empresa): se olvida el tipo recordado de una instalación anterior y el título vuelve a «FactPOS». */
+export function olvidarTipoRecordado() {
+  try { localStorage.removeItem(CLAVE); } catch { /* sin almacenamiento */ }
+  fijarTituloBase(tituloPorTipo(null));
+}
