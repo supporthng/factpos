@@ -5,15 +5,15 @@ const leer = (r: string) => readFileSync(new URL(`../../../${r}`, import.meta.ur
 
 describe("Discoteca Lite: solo lo básico de la discoteca", () => {
   const n = leer("apps/admin/src/paginas/Nocturno.tsx");
-  it("en Lite solo se ven pulseras, botellas guardadas y reservas", () => {
-    expect(n).toContain('const PESTANAS_LITE: readonly string[] = ["pulseras", "botellas", "reservas"];');
+  it("en Lite solo se ven pulseras y botellas guardadas", () => {
+    expect(n).toContain('const PESTANAS_LITE: readonly string[] = ["pulseras", "botellas"];');
     expect(n).toContain('api<{ soloConsulta?: boolean }>("/central/movil")');
     expect(n).toContain("lite === false || PESTANAS_LITE.includes(id)");   // la versión completa ve todas las pestañas
   });
-  it("puerta, entradas, promotores, comisión, tragos en ml y resumen quedan fuera de Lite", () => {
+  it("reservas, puerta, entradas, promotores, comisión, tragos en ml y resumen quedan fuera de Lite", () => {
     const i = n.indexOf("const PESTANAS_LITE");
     const linea = n.slice(i, n.indexOf("\n", i));
-    for (const fuera of ["puerta", "qr", "entradas", "promotores", "comisiones", "ml", "resumen"]) expect(linea).not.toContain(`"${fuera}"`);
+    for (const fuera of ["reservas", "puerta", "qr", "entradas", "promotores", "comisiones", "ml", "resumen"]) expect(linea).not.toContain(`"${fuera}"`);
   });
   it("el portal reconoce la edición Discoteca de Onetech", () => {
     expect(leer("apps/servidor/src/licencia/precios-onetech.ts")).toContain('DISCOTECA: "discoteca"');
