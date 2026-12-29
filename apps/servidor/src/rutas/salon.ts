@@ -31,12 +31,21 @@ export async function rutasSalon(app: FastifyInstance) {
               c.id AS "cuentaId", c.abierta_en AS "abiertaEn", u.nombre AS mesero,
               floor(EXTRACT(EPOCH FROM (now() - c.abierta_en)) / 60)::int AS minutos,
               c.productos, c.total, c.esperando, COALESCE(c."pideCobro", FALSE) AS "pideCobro",
-              r.id AS "reservaId", r.nombre AS "reservaNombre", r.para AS "reservaPara", r.personas AS "reservaPersonas"
+              r.id AS "reservaId", r.nombre AS "reservaNombre", r.para AS "reservaPara", r.personas AS "reservaPersonas", r.detalle AS "reservaDetalle"
          FROM mesas m
          -- una reserva pendiente cercana (de 45 minutos atrás a 2 horas adelante) marca la mesa como reservada
          LEFT JOIN LATERAL (
-           SELECT x.id, x.nombre, x.para, x.personas FROM reservas x
-            WHERE x.mesa_id = m.id AND x.estado = 'PENDIENTE' AND x.para BETWEEN now() - interval '45 minutes' AND now() + interval '2 hours' ORDER BY x.para LIMIT 1
+           SELECT u.id, u.nombre, u.para, u.personas, u.detalle FROM (
+             SELECT x.id, x.nombre, x.para, x.personas, NULL::text AS detalle FROM reservas x
+              WHERE x.mesa_id = m.id AND x.estado = 'PENDIENTE' AND x.para BETWEEN now() - interval '45 minutes' AND now() + interval '2 hours'
+             UNION ALL
+             -- reserva de discoteca para la noche de hoy (la noche sigue hasta las 6 a. m.), con su consumo mínimo, depósito y vale
+             SELECT d.id, d.nombre, ((d.fecha + COALESCE(NULLIF(d.hora, ''), '00:00')::time) AT TIME ZONE 'America/Santo_Domingo'), d.personas,
+                    concat_ws(' · ', CASE WHEN d.consumo_minimo > 0 THEN 'Consumo mínimo RD$' || d.consumo_minimo END, CASE WHEN d.deposito > 0 THEN 'Depósito RD$' || d.deposito END, d.vale_codigo)
+               FROM disco_reservas d
+              WHERE d.mesa_id = m.id AND d.sucursal_id = m.sucursal_id AND d.estado = 'PENDIENTE'
+                AND d.fecha = ((now() AT TIME ZONE 'America/Santo_Domingo') - interval '6 hours')::date
+           ) u ORDER BY u.para LIMIT 1
          ) r ON TRUE
          LEFT JOIN LATERAL (
            SELECT c.id, c.abierta_en, c.abierta_por,
@@ -62,7 +71,7 @@ export async function rutasSalon(app: FastifyInstance) {
     exigirSupervisor(req, "Configurar las mesas");
     const b = z.object({
       mesas: z.array(z.object({ id: uuid.optional(), nombre: z.string().trim().min(1).max(30), zona: z.string().trim().max(30).default(""), capacidad: z.number().int().min(1).max(60).default(4),
-        posX: z.number().min(0).max(100).nullable().default(null), posY: z.number().min(0).max(100).nullable().default(null), forma: z.enum(["CUADRADA", "REDONDA", "LARGA"]).default("CUADRADA"),
+        posX: z.number().min(0).max(100).nullable().default(null), posY: z.number().min(0).max(100).nullable().default(null), forma: z.enum(["CUADRADA", "REDONDA", "LARGA", "MUEBLE"]).default("CUADRADA"),
       })).max(300),
     }).parse(req.body);
     const nombres = b.mesas.map((m) => m.nombre.toLowerCase());
@@ -205,8 +214,17 @@ export async function rutasSalon(app: FastifyInstance) {
     const b = z.object({ mesaId: uuid.nullable().optional() }).parse(req.body ?? {});
     const cuentaId = await enTransaccion(async (c) => {
       await c.query("SELECT pg_advisory_xact_lock(hashtext('cuentas:' || $1))", [ctx.sucursalId]);
-      const r = (await c.query<{ nombre: string; personas: number; mesaId: string | null; telefono: string | null; nota: string | null }>(
+      let r = (await c.query<{ nombre: string; personas: number; mesaId: string | null; telefono: string | null; nota: string | null }>(
         `SELECT nombre, personas, mesa_id AS "mesaId", telefono, nota FROM reservas WHERE id = $1 AND sucursal_id = $2 AND estado = 'PENDIENTE' FOR UPDATE`, [id, ctx.sucursalId])).rows[0];
+      // Reserva de la discoteca (módulo Discoteca): al sentarla queda «LLEGO» y la cuenta lleva su consumo mínimo y su vale
+      let esDisco = false;
+      if (!r) {
+        r = (await c.query<{ nombre: string; personas: number; mesaId: string | null; telefono: string | null; nota: string | null }>(
+          `SELECT nombre, personas, mesa_id AS "mesaId", telefono,
+                  concat_ws(' · ', notas, CASE WHEN consumo_minimo > 0 THEN 'Consumo mínimo RD$' || consumo_minimo END, CASE WHEN deposito > 0 THEN 'Depósito RD$' || deposito || ' (vale ' || vale_codigo || ')' END) AS nota
+             FROM disco_reservas WHERE id = $1 AND sucursal_id = $2 AND estado = 'PENDIENTE' FOR UPDATE`, [id, ctx.sucursalId])).rows[0];
+        esDisco = !!r;
+      }
       if (!r) throw new ErrorNegocio("La reserva ya no está pendiente", 409);
       const mesaId = b.mesaId ?? r.mesaId;
       if (!mesaId) throw new ErrorNegocio("Elija la mesa donde se sientan", 400);
@@ -218,7 +236,8 @@ export async function rutasSalon(app: FastifyInstance) {
         `INSERT INTO cuentas (id, sucursal_id, numero, nombre, mesa, nota, abierta_por)
          VALUES ($1, $2, (SELECT COALESCE(MAX(numero), 0) + 1 FROM cuentas WHERE sucursal_id = $2), $3, $3, $4, $5)`,
         [cuenta, ctx.sucursalId, mesa.nombre, `Reserva de ${r.nombre} · ${r.personas} personas${r.nota ? ` · ${r.nota}` : ""}`, usuarioDe(req)]);
-      await c.query("UPDATE reservas SET estado = 'SENTADA', mesa_id = $2, cuenta_id = $3 WHERE id = $1", [id, mesaId, cuenta]);
+      if (esDisco) await c.query("UPDATE disco_reservas SET estado = 'LLEGO', mesa_id = $2 WHERE id = $1", [id, mesaId]);
+      else await c.query("UPDATE reservas SET estado = 'SENTADA', mesa_id = $2, cuenta_id = $3 WHERE id = $1", [id, mesaId, cuenta]);
       return cuenta;
     });
     return { cuentaId };

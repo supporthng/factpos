@@ -115,6 +115,7 @@ export function Cuentas({ ajustes, config, catalogo, nivel, usuarioNombre, soloM
     return (
       <Modal titulo={`${m.nombre} · reservada`} onCerrar={() => setReservaMesa(null)}>
         <p><b>{m.reservaNombre}</b> · {m.reservaPersonas} personas · {m.reservaPara ? horaCorta(m.reservaPara) : ""}</p>
+        {m.reservaDetalle && <p className="suave">{m.reservaDetalle}</p>}
         {error && <p className="error">{error}</p>}
         <button className="boton primario ancho" onClick={async () => {
           try { const x = await api<{ cuentaId: string }>(ajustes.servidor, `/cajas/${ajustes.cajaId}/reservas/${m.reservaId}/sentar`, { cuerpo: { mesaId: m.id } }); setReservaMesa(null); await abrir(x.cuentaId); }
