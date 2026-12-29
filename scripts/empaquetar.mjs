@@ -170,12 +170,11 @@ if (makensis) {
     p.on("error", fallo);
     p.on("exit", (c) => (c === 0 ? ok() : fallo(new Error(`makensis terminó con código ${c}`))));
   });
-  const { EDICIONES } = await import(pathToFileURL(join(raiz, "packages/compartido/dist/index.js")).href);
-  const setup = join(salida, `FactPOS-Setup.exe`);
-  // Trabajos: el instalador general (obligatorio), el de Caja, uno por edición y la limpieza de Caja.
+    const setup = join(salida, `FactPOS-Setup.exe`);
+  // Trabajos: el instalador general (obligatorio), Lite (Mono Caja), el de Caja adicional y las limpiezas.
   // Si falla un opcional solo se avisa y no impide publicar lo demás; si falla el general, se detiene.
   const trabajos = [
-    { obligatorio: true, nombre: "FactPOS-Setup.exe", correr: async () => { await armar([`-DSALIDA=${setup}`]); console.log(`Listo: ${relative(raiz, setup)} (${mb(setup)} MB)`); } },
+    { obligatorio: true, nombre: "FactPOS-Setup.exe", correr: async () => { await armar([`-DSALIDA=${setup}`, "-DSIN_RUBRO=1"]); console.log(`Listo: ${relative(raiz, setup)} (${mb(setup)} MB)`); } },
     // Mono Caja = una sola PC (negocios pequeños): servidor + caja + administración sin preguntar qué es el equipo. Solo se pregunta el tipo de negocio.
     // FactPOS Mueblería como producto aparte: su propia carpeta (C:\FactPOS-Muebleria) y su propio nombre en Programas y características
     { nombre: "el instalador individual de FactPOS Mueblería", correr: async () => {
@@ -183,14 +182,10 @@ if (makensis) {
       await armar([`-DSALIDA=${f}`, "-DAPARTE=1", "-DNOMBRE=FactPOS Mueblería", "-DNEGOCIO_FIJO=MUEBLERIA", "-DMODO_ELEGIR=1", "-DCARPETA=C:\\FactPOS-Muebleria", "-DREGNOMBRE=FactPOS Muebleria", "-DINSTANCIA=Muebleria"]);
       console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, una sola PC o varias a elegir, C:\\FactPOS-Muebleria)`);
     } },
-    { nombre: "el instalador de Mono Caja", correr: async () => { const f = join(salida, `FactPOS-MonoCaja-Setup.exe`); await armar([`-DSALIDA=${f}`, "-DUNA_PC=1"]); console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, una sola PC)`); } },
+    { nombre: "el instalador de Mono Caja", correr: async () => { const f = join(salida, `FactPOS-MonoCaja-Setup.exe`); await armar([`-DSALIDA=${f}`, "-DUNA_PC=1", "-DSIN_RUBRO=1"]); console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, una sola PC)`); } },
     { nombre: "el instalador de Caja", correr: async () => { const f = join(salida, `FactPOS-Caja-Setup.exe`); await armar([`-DSALIDA=${f}`, "-DTIPO_FIJO=caja"]); console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, solo Caja)`); } },
-    // Un instalador por edición (FactPOS-Farmacia-Setup.exe…): mismo programa, con el tipo de negocio ya fijado y el nombre de la edición.
-    ...EDICIONES.map((ed) => ({ nombre: `el instalador de ${ed.nombre}`, correr: async () => {
-      const f = join(salida, `FactPOS-${ed.slug}-Setup.exe`.replace(/^FactPOS-(.)/, (_, c) => `FactPOS-${c.toUpperCase()}`));
-      await armar([`-DSALIDA=${f}`, `-DNOMBRE=${ed.nombre}`, `-DNEGOCIO_FIJO=${ed.tipoNegocio}`, ...(ed.modulos?.length ? [`-DMODULOS_FIJO=${ed.modulos.join(",")}`] : [])]);
-      console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, ${ed.nombre})`);
-    } })),
+    // Ya no hay un instalador por edición: los instaladores son el general (FactPOS-Setup) y Lite (Mono Caja, una sola PC). El rubro se elige
+    // después de instalar, en la Administración (Datos de la empresa), y la edición de la licencia lo confirma.
     { nombre: "el desinstalador de Caja", correr: async () => { const f = join(salida, `FactPOS-Caja-Limpiar.exe`); await armar([`-DSALIDA=${f}`], "LimpiarCaja.nsi"); console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, limpieza de Caja)`); } },
     { nombre: "el desinstalador total", correr: async () => { const f = join(salida, `FactPOS-Limpiar-Todo.exe`); await armar([`-DSALIDA=${f}`], "LimpiarTodo.nsi"); console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, limpieza total)`); } },
   ];

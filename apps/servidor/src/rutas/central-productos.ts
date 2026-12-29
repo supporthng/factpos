@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { PoolClient } from "pg";
 import { z } from "zod";
-import { uuidv7, TIPOS_NEGOCIO, MODULOS_EMPRESA, modulosDeEmpresa } from "@factpos/compartido";
+import { uuidv7, TIPOS_NEGOCIO, MODULOS_EMPRESA, modulosDeEmpresa, EDICIONES, edicionPorId } from "@factpos/compartido";
 import { pool, enTransaccion, ErrorNegocio } from "../db.js";
 
 /**
@@ -607,6 +607,40 @@ export async function rutasCentralProductos(app: FastifyInstance) {
     const { activo } = z.object({ activo: z.boolean() }).parse(req.body);
     await pool.query("UPDATE empresas SET una_sola_persona = $2 WHERE id = $1", [empresaDe(req), activo]);
     return { activo };
+  });
+  /**
+   * Rubro del negocio, que se elige DESPUÉS de instalar (hay un solo instalador): cada rubro es una edición de FactPOS y trae su tipo de
+   * negocio y sus módulos. Mientras el equipo está en prueba (sin licencia) se puede elegir y cambiar; con licencia lo manda la edición que
+   * se compró (aplicarEdicion) y aquí queda solo de lectura.
+   */
+  const libreElegirRubro = async () => {
+    const { estadoLicencia } = await import("../licencia/cliente.js");
+    const e = await estadoLicencia().catch(() => null);
+    return !e || String(e.estado).startsWith("PRUEBA");
+  };
+  const modulosDeEdiciones = new Set<string>(EDICIONES.flatMap((e) => [...((e as { modulos?: readonly string[] }).modulos ?? [])]));
+  app.get("/central/empresa/rubro", async (req) => {
+    const r = await pool.query<{ t: string; m: string[] }>("SELECT tipo_negocio AS t, modulos_extra AS m FROM empresas WHERE id = $1", [empresaDe(req)]);
+    const t = r.rows[0]?.t ?? "TIENDA", m = r.rows[0]?.m ?? [];
+    // La edición que mejor describe a la empresa: su tipo y todos sus módulos encendidos (la que más módulos propios tiene)
+    const actual = [...EDICIONES].filter((e) => e.tipoNegocio === t && (((e as { modulos?: readonly string[] }).modulos ?? []).every((x) => m.includes(x))))
+      .sort((a, b) => (((b as { modulos?: readonly string[] }).modulos ?? []).length) - (((a as { modulos?: readonly string[] }).modulos ?? []).length))[0];
+    return {
+      edicion: actual?.id ?? null, tipoNegocio: t, libre: await libreElegirRubro(),
+      rubros: EDICIONES.map((e) => ({ id: e.id, nombre: e.nombre, lema: e.lema })),
+    };
+  });
+  app.put("/central/empresa/rubro", async (req) => {
+    const { edicion } = z.object({ edicion: z.string().min(1).max(40) }).parse(req.body);
+    if (!(await libreElegirRubro())) throw new ErrorNegocio("Este negocio ya tiene licencia: su rubro lo define la edición que contrató y no se cambia desde aquí. Si necesita otro, comuníquese con FactPOS.", 403);
+    const ed = edicionPorId(edicion);
+    if (!ed) throw new ErrorNegocio("Rubro no válido", 400);
+    const modulos = [...((ed as { modulos?: readonly string[] }).modulos ?? [])];
+    // Se quitan los módulos que trae cada rubro (los del rubro anterior) y se ponen los del nuevo; lo que el negocio encendió aparte (p. ej. cafetería) se conserva
+    await pool.query(
+      "UPDATE empresas SET tipo_negocio = $2, modulos_extra = ARRAY(SELECT DISTINCT x FROM unnest(modulos_extra || $3::text[]) AS x WHERE x <> ALL($4::text[]) OR x = ANY($3::text[])) WHERE id = $1",
+      [empresaDe(req), ed.tipoNegocio, modulos, [...modulosDeEdiciones]]);
+    return { edicion: ed.id, tipoNegocio: ed.tipoNegocio, modulos };
   });
   /** El tipo de negocio lo fijan el instalador y la licencia: el cliente no lo cambia. Soporte puede abrirlo con PERMITIR_CAMBIO_TIPO_NEGOCIO=1 en el .env. */
   app.put("/central/empresa/tipo-negocio", async (req) => {
