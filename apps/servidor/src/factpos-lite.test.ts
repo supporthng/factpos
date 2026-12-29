@@ -31,7 +31,7 @@ describe("FactPOS Lite · plan Emprendedores", () => {
     expect(emitir.indexOf("verificarCupoEcf(c, v.tipo_documento)")).toBeLessThan(emitir.indexOf("await asignarEncf(c, v.sucursal_id"));
   });
   it("el límite de usuarios y el administrador único se revisan al crear, reactivar o cambiar de rol", () => {
-    expect(plan).toContain("Su plan Emprendedores tiene un solo administrador.");
+    expect(plan).toContain("FactPOS Lite tiene un solo administrador.");
     expect(sesion).toContain("await verificarCupoUsuario(pool, s.e, { rolId: b.rolId });");
     expect(sesion).toContain("if (b.activo === true || b.rolId) await verificarCupoUsuario(pool, s.e, { rolId: b.rolId, excluirUsuarioId: id });");
   });
@@ -73,5 +73,29 @@ describe("Acceso entre la caja y la administración (todo en uno)", () => {
     const e = leer("rutas/central-empresas.ts");
     expect(e).toContain('const fuera = new Set(["cajas", "salon", "marca", "correo"]);');
     expect(e).toContain("if (await esPlanEmprendedores()) {");
+  });
+});
+
+describe("FactPOS Lite es una versión del instalador, no un plan de licencia", () => {
+  const leer = (r: string) => readFileSync(new URL(`../../../${r}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  it("el instalador Mono Caja deja FACTPOS_VERSION=LITE y el servidor lo reconoce sin licencia", () => {
+    const nsi = leer("instalador/setup/FactPOS.nsi");
+    expect(nsi).toMatch(/!ifdef UNA_PC\n\s+StrCpy \$1 "\$1 -Lite"/);
+    const ps = leer("instalador/instalar-servidor.ps1");
+    expect(ps).toContain("[switch]$Lite");
+    expect(ps).toContain("FACTPOS_VERSION=$(if ($Lite)");
+    expect(ps).toContain('$vars.FACTPOS_VERSION = "LITE"');   // también al reinstalar sobre una instalación existente
+    const lite = leer("apps/servidor/src/licencia/emprendedores.ts");
+    expect(lite).toContain("esVersionLiteInstalada");
+    expect(lite).toMatch(/if \(esVersionLiteInstalada\(\)\) return true;/);
+  });
+  it("sin FACTPOS_VERSION ni plan Emprendedores nada cambia (el instalador normal sigue completo)", async () => {
+    const { esVersionLiteInstalada } = await import("./licencia/emprendedores.js");
+    const antes = process.env.FACTPOS_VERSION;
+    delete process.env.FACTPOS_VERSION;
+    expect(esVersionLiteInstalada()).toBe(false);
+    process.env.FACTPOS_VERSION = "lite";
+    expect(esVersionLiteInstalada()).toBe(true);
+    if (antes === undefined) delete process.env.FACTPOS_VERSION; else process.env.FACTPOS_VERSION = antes;
   });
 });

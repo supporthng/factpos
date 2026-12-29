@@ -932,6 +932,9 @@ Section "FactPOS" SecPrincipal
     ${If} $Tipo == "master"
     ${OrIf} $Tipo == "servidor"
       StrCpy $1 "$1 -Master"
+!ifdef UNA_PC
+      StrCpy $1 "$1 -Lite"   ; Mono Caja = FactPOS Lite
+!endif
       ${If} $Negocio != ""
         StrCpy $1 "$1 -TipoNegocio '$Negocio'"
       ${EndIf}

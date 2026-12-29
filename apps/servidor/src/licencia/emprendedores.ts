@@ -25,7 +25,15 @@ const plano = (t?: string | null) => (t ?? "").normalize("NFD").replace(/[̀-ͯ]
 /** «Emprendedores» puesto a mano en el portal, o «Onetech Emprendedores» cuando la licencia se compró en Onetech. */
 export const esNombreEmprendedores = (nombre?: string | null) => ["emprendedores", "onetech emprendedores"].includes(plano(nombre));
 
+/**
+ * FactPOS Lite es una VERSIÓN del programa (la que instala «FactPOS-MonoCaja-Setup.exe»), no un plan de la licencia:
+ * el instalador deja FACTPOS_VERSION=LITE en el .env y con eso ya es Lite, con o sin licencia.
+ * (Una licencia con el plan «Emprendedores» también la activa, como antes.)
+ */
+export const esVersionLiteInstalada = () => (process.env.FACTPOS_VERSION ?? "").trim().toUpperCase() === "LITE";
+
 export async function esPlanEmprendedores(): Promise<boolean> {
+  if (esVersionLiteInstalada()) return true;
   try { return esNombreEmprendedores((await estadoLicencia()).datos?.plan); } catch { return false; }
 }
 
@@ -35,6 +43,13 @@ async function limitesDelPlan() {
     const d = (await estadoLicencia()).datos;
     if (esNombreEmprendedores(d?.plan) && d?.edicion === "DISCOTECA") return LIMITES_DISCOTECA_LITE;
   } catch { /* sin licencia: límites de Lite */ }
+  if (esVersionLiteInstalada()) {
+    // Versión Lite instalada: el rubro de la empresa decide si es la de Discoteca (se elige después de instalar).
+    try {
+      const r = await pool.query<{ t: string | null }>("SELECT tipo_negocio AS t FROM empresas ORDER BY id LIMIT 1");
+      if (r.rows[0]?.t === "DISCOTECA") return LIMITES_DISCOTECA_LITE;
+    } catch { /* sin empresa todavía */ }
+  }
   return LIMITES_EMPRENDEDORES;
 }
 
@@ -63,8 +78,8 @@ export async function verificarCupoEcf(c: Q, tipoEcf: string) {
   const n = await ecfDelMes(c);
   if (n >= LIMITES_EMPRENDEDORES.ecfMes) {
     throw new ErrorNegocio(
-      `Su plan Emprendedores permite ${LIMITES_EMPRENDEDORES.ecfMes} comprobantes electrónicos (e-CF) al mes y ya se emitieron ${n}. ` +
-      "Puede seguir facturando sin comprobante, o pasar a un plan con más comprobantes.", 402);
+      `FactPOS Lite permite ${LIMITES_EMPRENDEDORES.ecfMes} comprobantes electrónicos (e-CF) al mes y ya se emitieron ${n}. ` +
+      "Puede seguir facturando sin comprobante, o pasar a la versión completa de FactPOS.", 402);
   }
 }
 
@@ -76,7 +91,7 @@ export async function verificarCupoUsuario(c: Q, empresaId: string, opciones: { 
     "SELECT COUNT(*)::int AS n FROM usuarios WHERE empresa_id = $1 AND activo AND ($2::uuid IS NULL OR id <> $2)",
     [empresaId, opciones.excluirUsuarioId ?? null])).rows[0].n;
   if (n >= tope) {
-    throw new ErrorNegocio(`Su plan Emprendedores permite ${tope} usuarios (un administrador y ${tope - 1} más) y ya los tiene. Desactive uno para agregar otro.`, 402);
+    throw new ErrorNegocio(`FactPOS Lite permite ${tope} usuarios (un administrador y ${tope - 1} más) y ya los tiene. Desactive uno para agregar otro.`, 402);
   }
   if (opciones.rolId) {
     const esAdmin = (await c.query("SELECT 1 FROM roles WHERE id = $1 AND '*' = ANY(permisos)", [opciones.rolId])).rowCount;
@@ -85,7 +100,7 @@ export async function verificarCupoUsuario(c: Q, empresaId: string, opciones: { 
         `SELECT 1 FROM usuarios u JOIN roles ro ON ro.id = u.rol_id
           WHERE u.empresa_id = $1 AND u.activo AND '*' = ANY(ro.permisos) AND ($2::uuid IS NULL OR u.id <> $2) LIMIT 1`,
         [empresaId, opciones.excluirUsuarioId ?? null])).rowCount;
-      if (otro) throw new ErrorNegocio("Su plan Emprendedores tiene un solo administrador.", 402);
+      if (otro) throw new ErrorNegocio("FactPOS Lite tiene un solo administrador.", 402);
     }
   }
 }
@@ -95,5 +110,5 @@ export async function usoEmprendedores() {
   if (!(await esPlanEmprendedores())) return null;
   const usuarios = (await pool.query<{ n: number }>("SELECT COUNT(*)::int AS n FROM usuarios WHERE activo")).rows[0].n;
   const lim = await limitesDelPlan();
-  return { plan: "Emprendedores", ecfMes: await ecfDelMes(pool), limiteEcf: lim.ecfMes, avisoEcf: lim.avisoEcf, usuarios, limiteUsuarios: lim.usuarios };
+  return { plan: "Lite", ecfMes: await ecfDelMes(pool), limiteEcf: lim.ecfMes, avisoEcf: lim.avisoEcf, usuarios, limiteUsuarios: lim.usuarios };
 }
