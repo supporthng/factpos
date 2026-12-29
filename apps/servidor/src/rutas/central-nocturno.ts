@@ -244,6 +244,56 @@ export async function rutasNocturno(app: FastifyInstance) {
     return { noche: { id: noche.id, nombre: noche.nombre, estado: noche.estado }, botellas };
   });
 
+  // ------------------------------------------------------------------------------------------------ Resumen de la noche
+  /**
+   * Cómo va (o cómo fue) la noche: puerta, consumo vendido en mesas (sin propina), por hora, por mesa, por mesero y por producto con su margen.
+   * Cuenta lo vendido y cobrado en cuentas durante la noche; lo anulado y lo devuelto (nota de crédito) no entra.
+   */
+  app.get("/central/nocturno/resumen", async (req) => {
+    const { nocheId, sucursalId } = z.object({ nocheId: uuid.optional(), sucursalId: uuid.optional() }).parse(req.query);
+    const suc = await sucursalValida(req, sucursalId);
+    const noche = (await pool.query<{ id: string; nombre: string; estado: string; aforo: number; abiertoEn: string; entraron: number; salieron: number }>(
+      `SELECT e.id, e.nombre, e.estado, e.aforo, e.abierto_en AS "abiertoEn",
+              COALESCE((SELECT SUM(cantidad) FILTER (WHERE sentido = 'ENTRA') FROM disco_ingresos WHERE evento_id = e.id), 0)::int AS entraron,
+              COALESCE((SELECT SUM(cantidad) FILTER (WHERE sentido = 'SALE') FROM disco_ingresos WHERE evento_id = e.id), 0)::int AS salieron
+         FROM disco_eventos e WHERE e.sucursal_id = $1 AND ($2::uuid IS NULL OR e.id = $2) ORDER BY e.abierto_en DESC LIMIT 1`, [suc, nocheId ?? null])).rows[0];
+    if (!noche) return { noche: null };
+    const lineas = (await pool.query<{ hora: number; mesa: string | null; cuentaId: string; mesero: string | null; producto: string; cantidad: string; importe: string; costo: string | null }>(
+      `SELECT EXTRACT(hour FROM v.creado_en AT TIME ZONE 'America/Santo_Domingo')::int AS hora, c.mesa, cl.cuenta_id AS "cuentaId", u.nombre AS mesero, p.nombre AS producto,
+              cl.cantidad::text, (cl.cantidad * cl.precio_unitario)::text AS importe, (cl.cantidad * pr.factor * p.costo_promedio)::text AS costo
+         FROM cuenta_lineas cl JOIN cuentas c ON c.id = cl.cuenta_id JOIN ventas v ON v.id = cl.venta_id JOIN disco_eventos e ON e.id = $1
+         JOIN presentaciones pr ON pr.id = cl.presentacion_id JOIN productos p ON p.id = pr.producto_id LEFT JOIN usuarios u ON u.id = cl.creada_por
+        WHERE c.sucursal_id = e.sucursal_id AND NOT cl.anulada AND v.creado_en >= e.abierto_en AND v.creado_en <= COALESCE(e.cerrado_en, now())
+          AND NOT EXISTS (SELECT 1 FROM ventas nc WHERE nc.venta_origen_id = v.id)`, [noche.id])).rows;
+    const abiertas = (await pool.query<{ n: number; total: string }>(
+      `SELECT count(DISTINCT cu.id)::int AS n, COALESCE(SUM(l.cantidad * l.precio_unitario), 0)::numeric(14,2)::text AS total
+         FROM cuentas cu LEFT JOIN cuenta_lineas l ON l.cuenta_id = cu.id AND NOT l.anulada AND l.venta_id IS NULL WHERE cu.sucursal_id = $1 AND cu.estado = 'ABIERTA'`, [suc])).rows[0];
+    const agrupar = (clave: (l: (typeof lineas)[number]) => string) => {
+      const m = new Map<string, { importe: Decimal; costo: Decimal; cantidad: Decimal; cuentas: Set<string> }>();
+      for (const l of lineas) {
+        const k = clave(l), x = m.get(k) ?? { importe: new Decimal(0), costo: new Decimal(0), cantidad: new Decimal(0), cuentas: new Set<string>() };
+        x.importe = x.importe.plus(l.importe); x.costo = x.costo.plus(l.costo ?? 0); x.cantidad = x.cantidad.plus(l.cantidad); x.cuentas.add(l.cuentaId); m.set(k, x);
+      }
+      return [...m.entries()].map(([nombre, x]) => ({ nombre, importe: x.importe.toFixed(2), cantidad: x.cantidad.toFixed(0), cuentas: x.cuentas.size,
+        margen: x.importe.gt(0) && x.costo.gt(0) ? x.importe.minus(x.costo).div(x.importe).times(100).toDecimalPlaces(0).toString() : null }))
+        .sort((a, b) => Number(b.importe) - Number(a.importe));
+    };
+    const total = lineas.reduce((a, l) => a.plus(l.importe), new Decimal(0));
+    const costo = lineas.reduce((a, l) => a.plus(l.costo ?? 0), new Decimal(0));
+    const cuentas = new Set(lineas.map((l) => l.cuentaId)).size;
+    return {
+      noche: { id: noche.id, nombre: noche.nombre, estado: noche.estado, aforo: noche.aforo, abiertoEn: noche.abiertoEn },
+      puerta: { entraron: noche.entraron, salieron: noche.salieron, adentro: noche.entraron - noche.salieron },
+      consumo: { total: total.toFixed(2), cuentas, ticketPromedio: cuentas ? total.div(cuentas).toFixed(2) : "0.00", costo: costo.toFixed(2), margenPct: total.gt(0) && costo.gt(0) ? total.minus(costo).div(total).times(100).toDecimalPlaces(0).toString() : null,
+                 porPersona: noche.entraron ? total.div(noche.entraron).toFixed(2) : null },
+      cuentasAbiertas: { n: abiertas.n, pendiente: abiertas.total },
+      porHora: agrupar((l) => String(l.hora).padStart(2, "0")).sort((a, b) => Number(a.nombre) - Number(b.nombre)),
+      porMesa: agrupar((l) => l.mesa ?? "Sin mesa").slice(0, 15),
+      porMesero: agrupar((l) => l.mesero ?? "—").slice(0, 15),
+      porProducto: agrupar((l) => l.producto).slice(0, 15),
+    };
+  });
+
   // ------------------------------------------------------------------------------------------------ Entradas con código QR
   const ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sin 0/O ni 1/I para que se lea bien
   const codigoTicket = () => "TK" + Array.from({ length: 10 }, () => ABC[randomInt(ABC.length)]).join("");
