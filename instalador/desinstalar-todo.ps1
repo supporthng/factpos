@@ -40,7 +40,18 @@ function Quitar($ruta) {
   if (-not (EsNuestro $ruta)) { return }
   if (Test-Path -LiteralPath $ruta) {
     Intentar "borrar $ruta" {
-      Remove-Item -LiteralPath $ruta -Recurse -Force -ErrorAction Stop
+      try { Remove-Item -LiteralPath $ruta -Recurse -Force -ErrorAction Stop }
+      catch {
+        # «Acceso denegado» aun siendo administrador: la carpeta de datos de PostgreSQL solo da permiso a su cuenta de servicio.
+        # Se toma posesión de la carpeta (el grupo Administradores), se da control total y se reintenta.
+        Aviso "Sin permiso en $ruta : tomando posesión y reintentando…"
+        $si = if ((Get-Culture).TwoLetterISOLanguageName -eq "es") { "S" } else { "Y" }
+        & takeown.exe /F "$ruta" /R /A /D $si 2>&1 | Out-Null
+        & icacls.exe "$ruta" /grant "*S-1-5-32-544:(OI)(CI)F" /T /C /Q 2>&1 | Out-Null
+        try { Remove-Item -LiteralPath $ruta -Recurse -Force -ErrorAction Stop }
+        catch { & cmd.exe /c "rd /s /q `"$ruta`"" 2>&1 | Out-Null }
+        if (Test-Path -LiteralPath $ruta) { throw "no se pudo borrar (puede haber un programa usando archivos de esa carpeta: reinicie el equipo y ejecute esta limpieza otra vez)" }
+      }
       Listo "Borrado: $ruta"
     }
   }

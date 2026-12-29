@@ -15,6 +15,11 @@ describe("desinstalador total de los Fact", () => {
     expect(texto).toMatch(/function EsNuestro/);
     expect(texto).toMatch(/function Quitar\(\$ruta\) \{\s*if \(-not \(EsNuestro \$ruta\)\) \{ return \}/);
   });
+  it("si hay «Acceso denegado» toma posesión de la carpeta y reintenta (la carpeta de datos de PostgreSQL)", () => {
+    expect(texto).toContain("takeown.exe");
+    expect(texto).toContain("*S-1-5-32-544:(OI)(CI)F"); // grupo Administradores, en cualquier idioma de Windows
+    expect(texto).toMatch(/rd \/s \/q/);
+  });
   it("no toca un PostgreSQL general (postgresql-16) ni Node", () => {
     expect(texto).not.toMatch(/Stop-Service -Name "postgresql-16"|sc\.exe delete postgresql/i);
     expect(texto).not.toMatch(/Remove-Item[^\n]*nodejs/i);
