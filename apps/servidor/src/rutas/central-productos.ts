@@ -627,7 +627,8 @@ export async function rutasCentralProductos(app: FastifyInstance) {
       .sort((a, b) => (((b as { modulos?: readonly string[] }).modulos ?? []).length) - (((a as { modulos?: readonly string[] }).modulos ?? []).length))[0];
     return {
       edicion: actual?.id ?? null, tipoNegocio: t, libre: await libreElegirRubro(),
-      rubros: EDICIONES.map((e) => ({ id: e.id, nombre: e.nombre, lema: e.lema })),
+      // Mueblería pasó a FactHome: no se ofrece en FactPOS (solo aparece si este negocio ya la tiene)
+      rubros: EDICIONES.filter((e) => e.id !== "MUEBLERIA" || actual?.id === "MUEBLERIA").map((e) => ({ id: e.id, nombre: e.nombre, lema: e.lema })),
     };
   });
   app.put("/central/empresa/rubro", async (req) => {

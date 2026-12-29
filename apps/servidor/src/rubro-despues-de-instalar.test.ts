@@ -16,6 +16,7 @@ describe("rubro después de instalar", () => {
   it("ya no se arma un instalador por edición", () => {
     expect(empaquetar).not.toContain("EDICIONES.map");
     expect(empaquetar).not.toContain("-DNEGOCIO_FIJO=${ed.tipoNegocio}");
+    expect(empaquetar).not.toContain("Individual-Muebleria"); // Mueblería es de FactHome
   });
   it("el rubro se elige en la Administración solo mientras el equipo está en prueba (la licencia manda)", () => {
     const s = leer("apps/servidor/src/rutas/central-productos.ts");
@@ -23,6 +24,7 @@ describe("rubro después de instalar", () => {
     expect(s).toContain('app.put("/central/empresa/rubro"');
     expect(s).toContain('String(e.estado).startsWith("PRUEBA")');
     expect(s).toContain("ya tiene licencia");
+    expect(s).toContain('e.id !== "MUEBLERIA" || actual?.id === "MUEBLERIA"');
     expect(leer("apps/admin/src/paginas/DatosEmpresa.tsx")).toContain("Aplicar rubro");
   });
 });

@@ -8,12 +8,9 @@ const leer = (ruta: string) => readFileSync(new URL(ruta, import.meta.url), "utf
 describe("instalador: una sola PC o varias", () => {
   const nsi = leer("../../../instalador/setup/FactPOS.nsi");
   const emp = leer("../../../scripts/empaquetar.mjs");
-  it("solo el instalador de Mueblería pide la pantalla nueva", () => {
-    const usos = emp.match(/-DMODO_ELEGIR=1/g) ?? [];
-    expect(usos.length).toBe(1);
-    const linea = emp.split("\n").find((l) => l.includes("-DMODO_ELEGIR=1"))!;
-    expect(linea).toMatch(/NEGOCIO_FIJO=MUEBLERIA/);
-    expect(linea).toMatch(/INSTANCIA=Muebleria/);
+  it("ningún instalador publicado pide la pantalla nueva (Mueblería pasó a FactHome); la opción sigue disponible en el script", () => {
+    expect(emp.match(/-DMODO_ELEGIR=1/g) ?? []).toHaveLength(0);
+    expect(nsi).toContain("!ifndef MODO_ELEGIR");
   });
   it("sin -DMODO_ELEGIR la pantalla se salta y todo queda como antes", () => {
     const f = nsi.slice(nsi.indexOf("Function PaginaModo\n"), nsi.indexOf("Function PaginaModoSalir"));
