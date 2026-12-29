@@ -40,7 +40,7 @@ VIAddVersionKey "LegalCopyright" "FactPOS"
 !insertmacro MUI_LANGUAGE "Spanish"
 
 Function .onInit
-  MessageBox MB_YESNO|MB_ICONSTOP|MB_DEFBUTTON2 "Se va a BORRAR todo FactPOS, FactHome y FactServi de esta computadora: servidor, cajas, bases de datos, ventas, tareas y accesos.$\r$\n$\r$\nNo se puede deshacer. ¿Continuar?" IDYES siguiente
+  MessageBox MB_YESNO|MB_ICONSTOP|MB_DEFBUTTON2 "Se va a BORRAR todo FactPOS, FactHome y FactServi de esta computadora: servidor, cajas, bases de datos, ventas, tareas y accesos. Del PostgreSQL general solo se borra la base factpos.$\r$\n$\r$\nNo se puede deshacer. ¿Continuar?" IDYES siguiente
   Quit
   siguiente:
 FunctionEnd

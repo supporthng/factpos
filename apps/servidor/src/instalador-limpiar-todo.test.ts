@@ -24,6 +24,12 @@ describe("desinstalador total de los Fact", () => {
     expect(texto).not.toMatch(/Stop-Service -Name "postgresql-16"|sc\.exe delete postgresql/i);
     expect(texto).not.toMatch(/Remove-Item[^\n]*nodejs/i);
   });
+  it("del PostgreSQL general solo borra la base y el usuario «factpos», sin quitar el servicio", () => {
+    expect(texto).toContain("DROP DATABASE factpos WITH (FORCE)");
+    expect(texto).toContain("DROP ROLE IF EXISTS factpos");
+    expect(texto).toMatch(/WriteAllBytes\(\$hba, \$original\)/);   // pg_hba.conf se restaura siempre
+    expect(texto).not.toMatch(/DROP DATABASE (?!factpos)/);
+  });
   it("se empaqueta como FactPOS-Limpiar-Todo.exe y los flujos lo publican", () => {
     expect(readFileSync(new URL("../../../scripts/empaquetar.mjs", import.meta.url), "utf8")).toContain("FactPOS-Limpiar-Todo.exe");
     expect(leer("instalador/setup/LimpiarTodo.nsi").toString("utf8")).toContain("desinstalar-todo.ps1");

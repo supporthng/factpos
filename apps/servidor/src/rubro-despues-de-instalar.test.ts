@@ -35,3 +35,15 @@ describe("rubro después de instalar", () => {
     expect(portal).toContain('["lite", "monocaja", "unapc"]');
   });
 });
+
+describe("instalador: PostgreSQL viejo que no responde", () => {
+  const ps = leer("instalador/instalar-servidor.ps1");
+  it("si no se puede usar el PostgreSQL viejo, instala el propio de FactPOS en un puerto libre", () => {
+    const i = ps.indexOf("$pgPropio = AsegurarPuertoPropio $pgPropio");
+    expect(i).toBeGreaterThan(0);
+    const bloque = ps.slice(i, i + 900);
+    expect(bloque).toContain("catch");
+    expect(bloque).toContain("$PuertoPostgres = 0");
+    expect(bloque).toContain("InstalarPostgresIncluido");
+  });
+});

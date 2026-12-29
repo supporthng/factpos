@@ -12,7 +12,8 @@
        (configuración, caché y registros de la Caja y la Administración).
     6. Devuelve Windows a la normalidad (Explorador, Administrador de tareas).
 
-  NO toca: PostgreSQL que no sea el propio de FactPOS, Node.js, ni otros programas.
+  NO toca: Node.js ni otros programas. Del PostgreSQL general (postgresql-16, de instalaciones antiguas) solo borra
+  la base y el usuario «factpos»; las demás bases del servicio quedan intactas.
 
   Uso (PowerShell como Administrador):
     powershell -ExecutionPolicy Bypass -File .\desinstalar-todo.ps1
@@ -138,8 +139,47 @@ foreach ($s in $svcs) {
   }
 }
 if ($svcs.Count -eq 0) { Listo "No hay servicio propio de PostgreSQL" }
-# Aviso: un PostgreSQL general (de otra instalación) no se toca
-if (Get-Service -Name "postgresql-16" -ErrorAction SilentlyContinue) { Aviso "Hay un PostgreSQL general (postgresql-16) de una instalación anterior: no se toca. Si guardó datos de FactPOS, bórrelos a mano." }
+# PostgreSQL general (servicio postgresql-16, de instalaciones antiguas): NO se quita ni se toca nada de otros programas.
+# Solo se borra la base «factpos» y el usuario «factpos» que dejó FactPOS (si no, la instalación nueva traería el negocio viejo).
+$gen = Get-CimInstance Win32_Service -Filter "Name='postgresql-16'" -ErrorAction SilentlyContinue
+if ($gen) {
+  Intentar "borrar la base «factpos» del PostgreSQL general" {
+    $rutaSvc = [string]$gen.PathName
+    if ($rutaSvc -notmatch '-D\s+"([^"]+)"') { throw "no se pudo leer su carpeta de datos" }
+    $datosPg = $Matches[1]
+    $binPg = if ($rutaSvc -match '^"([^"]+)"') { Split-Path -Parent $Matches[1] } else { "" }
+    $psql = Join-Path $binPg "psql.exe"
+    $hba = Join-Path $datosPg "pg_hba.conf"
+    $conf = Join-Path $datosPg "postgresql.conf"
+    if (-not (Test-Path -LiteralPath $psql) -or -not (Test-Path -LiteralPath $hba)) { throw "no se encontró psql.exe o pg_hba.conf" }
+    $puertoPg = 5432
+    $mp = Select-String -LiteralPath $conf -Pattern '^\s*port\s*=\s*(\d+)' -ErrorAction SilentlyContinue | Select-Object -Last 1
+    if ($mp) { $puertoPg = [int]$mp.Matches[0].Groups[1].Value }
+    $original = [IO.File]::ReadAllBytes($hba)
+    try {
+      # Acceso local sin clave, solo para «postgres» y solo unos segundos; pg_hba.conf se restaura siempre.
+      $texto = [Text.Encoding]::UTF8.GetString($original).TrimStart([char]0xFEFF)
+      [IO.File]::WriteAllText($hba, "host all postgres 127.0.0.1/32 trust``
+host all postgres ::1/128 trust``
+" + $texto, (New-Object Text.UTF8Encoding $false))
+      Restart-Service -Name "postgresql-16" -Force -ErrorAction Stop
+      $limite = (Get-Date).AddSeconds(40)
+      while (-not (Get-NetTCPConnection -State Listen -LocalPort $puertoPg -ErrorAction SilentlyContinue) -and (Get-Date) -lt $limite) { Start-Sleep -Seconds 2 }
+      $hay = (& $psql -U postgres -h 127.0.0.1 -p $puertoPg -w -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='factpos'" 2>&1 | Out-String).Trim()
+      if ($hay -eq "1") {
+        & $psql -U postgres -h 127.0.0.1 -p $puertoPg -w -d postgres -c "DROP DATABASE factpos WITH (FORCE)" 2>&1 | Out-Null
+        & $psql -U postgres -h 127.0.0.1 -p $puertoPg -w -d postgres -c "DROP ROLE IF EXISTS factpos" 2>&1 | Out-Null
+        $sigue = (& $psql -U postgres -h 127.0.0.1 -p $puertoPg -w -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='factpos'" 2>&1 | Out-String).Trim()
+        if ($sigue -eq "1") { throw "la base factpos sigue ahí" }
+        Listo "Borrada la base «factpos» del PostgreSQL general (las demás bases no se tocaron)"
+      } elseif ($hay -eq "") { Listo "El PostgreSQL general no tiene base «factpos»" }
+      else { throw "no se pudo consultar el PostgreSQL general: $hay" }
+    } finally {
+      [IO.File]::WriteAllBytes($hba, $original)
+      Restart-Service -Name "postgresql-16" -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
 
 # ------------------------------------------------ 4. Firewall, accesos y Programas y características
 Paso "Quitando firewall, accesos y entradas de programas"
