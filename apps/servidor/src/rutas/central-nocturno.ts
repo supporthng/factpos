@@ -8,6 +8,7 @@ import { contextoCaja } from "../contexto.js";
 import { encolarFilas } from "../sync/outbox.js";
 import { turnoAbierto } from "./caja-movimientos.js";
 import { Decimal } from "decimal.js";
+import { randomInt } from "node:crypto";
 
 /**
  * Discoteca y bar nocturno (módulo NOCTURNO): la noche (evento con aforo), la puerta (entradas que cobran o son cortesía, y salidas),
@@ -152,6 +153,96 @@ export async function rutasNocturno(app: FastifyInstance) {
     });
     rep.code(201);
     return { ok: true };
+  });
+
+  // ------------------------------------------------------------------------------------------------ Entradas con código QR
+  const ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sin 0/O ni 1/I para que se lea bien
+  const codigoTicket = () => "TK" + Array.from({ length: 10 }, () => ABC[randomInt(ABC.length)]).join("");
+  /** Fecha comercial de una noche: la noche sigue hasta las 6 a. m., así que lo de la madrugada cuenta para el día anterior. */
+  const FECHA_NOCHE = "((e.abierto_en AT TIME ZONE 'America/Santo_Domingo') - interval '6 hours')::date";
+  const hhmm = (d: Date) => d.toLocaleTimeString("es-DO", { hour: "numeric", minute: "2-digit", timeZone: "America/Santo_Domingo" });
+  /** Emite entradas: de venta (se cobraron por la caja), cortesías o de la lista de invitados. Cada una lleva su código único. */
+  app.post("/central/nocturno/tickets", async (req, rep) => {
+    const b = z.object({
+      clase: z.enum(["VENTA", "CORTESIA", "INVITADO"]), tipoEntradaId: uuid.nullish(), cantidad: z.coerce.number().int().min(1).max(200).default(1),
+      nombre: z.string().trim().max(80).nullish(), fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), porCobrarId: uuid.nullish(), sucursalId: uuid.optional(),
+    }).parse(req.body);
+    const suc = await sucursalValida(req, b.sucursalId);
+    if (b.tipoEntradaId && !(await pool.query("SELECT 1 FROM disco_tipos_entrada WHERE id = $1 AND empresa_id = $2", [b.tipoEntradaId, empresaDe(req)])).rowCount) throw new ErrorNegocio("Entrada no encontrada", 404);
+    const fecha = b.fecha ?? (await pool.query<{ d: string }>("SELECT (((now() AT TIME ZONE 'America/Santo_Domingo') - interval '6 hours')::date)::text AS d")).rows[0].d;
+    const emitidos: { id: string; codigo: string }[] = [];
+    await enTransaccion(async (c) => {
+      for (let i = 0; i < b.cantidad; i++) {
+        const id = uuidv7(), codigo = codigoTicket();
+        await c.query(
+          `INSERT INTO disco_tickets (id, empresa_id, sucursal_id, fecha, codigo, clase, tipo_entrada_id, nombre, por_cobrar_id, creado_por) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [id, empresaDe(req), suc, fecha, codigo, b.clase, b.tipoEntradaId ?? null, b.nombre ?? null, b.porCobrarId ?? null, usuarioDe(req)]);
+        emitidos.push({ id, codigo });
+      }
+    });
+    rep.code(201);
+    return { fecha, tickets: emitidos };
+  });
+  app.get("/central/nocturno/tickets", async (req) => {
+    const { fecha, sucursalId, buscar } = z.object({ fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), sucursalId: uuid.optional(), buscar: z.string().trim().max(40).optional() }).parse(req.query);
+    const suc = await sucursalValida(req, sucursalId);
+    return (await pool.query(
+      `SELECT t.id, t.codigo, t.fecha::text, t.clase, t.estado, t.nombre, t.tipo_entrada_id AS "tipoEntradaId", te.nombre AS tipo, t.primera_entrada_en AS "primeraEntradaEn", t.anulado_motivo AS "anuladoMotivo"
+         FROM disco_tickets t LEFT JOIN disco_tipos_entrada te ON te.id = t.tipo_entrada_id
+        WHERE t.empresa_id = $1 AND t.sucursal_id = $2 AND t.fecha = COALESCE($3::date, (((now() AT TIME ZONE 'America/Santo_Domingo') - interval '6 hours')::date))
+          AND ($4::text IS NULL OR t.codigo ILIKE '%' || $4 || '%' OR t.nombre ILIKE '%' || $4 || '%')
+        ORDER BY t.creado_en DESC, t.codigo LIMIT 500`, [empresaDe(req), suc, fecha ?? null, buscar || null])).rows;
+  });
+  app.post("/central/nocturno/tickets/:id/anular", async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const { motivo } = z.object({ motivo: z.string().trim().min(3, "Escriba el motivo").max(200) }).parse(req.body);
+    await enTransaccion(async (c) => {
+      const t = (await c.query<{ estado: string }>("SELECT estado FROM disco_tickets WHERE id = $1 AND empresa_id = $2 FOR UPDATE", [id, empresaDe(req)])).rows[0];
+      if (!t) throw new ErrorNegocio("Entrada no encontrada", 404);
+      if (t.estado !== "EMITIDO") throw new ErrorNegocio(t.estado === "ANULADO" ? "Esa entrada ya está anulada" : "Esa entrada ya se usó: no se puede anular");
+      await c.query("UPDATE disco_tickets SET estado = 'ANULADO', anulado_motivo = $2 WHERE id = $1", [id, motivo]);
+      await c.query("INSERT INTO disco_ticket_movs (id, ticket_id, accion, usuario_id) VALUES ($1,$2,'ANULA',$3)", [uuidv7(), id, usuarioDe(req)]);
+    });
+    return { ok: true };
+  });
+  /**
+   * Escanear una entrada en la puerta. Se usa una sola vez: entra (EMITIDO → ADENTRO) y sale (ADENTRO → SALIO). El mismo código no entra dos veces
+   * aunque lo escaneen dos puertas a la vez (la fila se bloquea). Volver a entrar después de salir pide `reingreso` (lo autoriza quien está en la puerta).
+   * Respeta el aforo igual que la puerta normal y suma a la misma cuenta de personas adentro.
+   */
+  app.post("/central/nocturno/noche/:id/escanear", async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const b = z.object({ codigo: z.string().trim().min(6).max(16).transform((x) => x.toUpperCase()), accion: z.enum(["ENTRA", "SALE"]).default("ENTRA"), reingreso: z.boolean().default(false), forzar: z.boolean().default(false) }).parse(req.body);
+    return enTransaccion(async (c) => {
+      const e = (await c.query<{ estado: string; aforo: number; fecha: string; sucursalId: string }>(
+        `SELECT e.estado, e.aforo, ${FECHA_NOCHE}::text AS fecha, e.sucursal_id AS "sucursalId" FROM disco_eventos e JOIN sucursales s ON s.id = e.sucursal_id
+          WHERE e.id = $1 AND s.empresa_id = $2 AND ($3::uuid[] IS NULL OR s.id = ANY($3::uuid[])) FOR UPDATE OF e`, [id, empresaDe(req), sucursalesDe(req)])).rows[0];
+      if (!e) throw new ErrorNegocio("Noche no encontrada", 404);
+      if (e.estado !== "ABIERTO") throw new ErrorNegocio("Esa noche ya está cerrada");
+      const t = (await c.query<{ id: string; estado: string; fecha: string; nombre: string | null; clase: string; tipoEntradaId: string | null; sucursalId: string; primera: Date | null }>(
+        `SELECT id, estado, fecha::text, nombre, clase, tipo_entrada_id AS "tipoEntradaId", sucursal_id AS "sucursalId", primera_entrada_en AS primera FROM disco_tickets WHERE codigo = $1 AND empresa_id = $2 FOR UPDATE`,
+        [b.codigo, empresaDe(req)])).rows[0];
+      if (!t) throw new ErrorNegocio("Ese código no es de una entrada de esta empresa", 404);
+      if (t.sucursalId !== e.sucursalId) throw new ErrorNegocio("Esa entrada es de otra sucursal", 409);
+      if (t.estado === "ANULADO") throw new ErrorNegocio("Entrada anulada: no vale", 409);
+      if (t.fecha !== e.fecha) throw new ErrorNegocio(`Entrada de otra fecha (${t.fecha}): no vale para esta noche`, 409);
+      const dentro = (await c.query<{ n: number }>("SELECT COALESCE(SUM(CASE sentido WHEN 'ENTRA' THEN cantidad ELSE -cantidad END), 0)::int AS n FROM disco_ingresos WHERE evento_id = $1", [id])).rows[0].n;
+      let nuevo: string, accion: "ENTRA" | "SALE" | "REINGRESO";
+      if (b.accion === "SALE") {
+        if (t.estado !== "ADENTRO") throw new ErrorNegocio("Esa entrada no está adentro", 409);
+        nuevo = "SALIO"; accion = "SALE";
+      } else {
+        if (t.estado === "ADENTRO") throw new ErrorNegocio(`USADA: esa entrada ya entró${t.primera ? ` a las ${hhmm(t.primera)}` : ""}`, 409);
+        if (t.estado === "SALIO" && !b.reingreso) throw new ErrorNegocio("REINGRESO: esa entrada ya salió; para volver a entrar lo autoriza quien está en la puerta", 409);
+        if (e.aforo > 0 && dentro + 1 > e.aforo && !b.forzar) throw new ErrorNegocio(`AFORO: se pasa del aforo de ${e.aforo} (hay ${dentro} adentro)`, 409);
+        nuevo = "ADENTRO"; accion = t.estado === "SALIO" ? "REINGRESO" : "ENTRA";
+      }
+      await c.query("UPDATE disco_tickets SET estado = $2::varchar, primera_entrada_en = COALESCE(primera_entrada_en, CASE WHEN $2::varchar = 'ADENTRO' THEN now() END) WHERE id = $1", [t.id, nuevo]);
+      await c.query("INSERT INTO disco_ticket_movs (id, ticket_id, accion, usuario_id) VALUES ($1,$2,$3,$4)", [uuidv7(), t.id, accion, usuarioDe(req)]);
+      await c.query("INSERT INTO disco_ingresos (id, evento_id, tipo_entrada_id, sentido, cantidad, usuario_id) VALUES ($1,$2,$3,$4,1,$5)",
+        [uuidv7(), id, b.accion === "ENTRA" ? t.tipoEntradaId : null, b.accion, usuarioDe(req)]);
+      return { ok: true, estado: nuevo, nombre: t.nombre, clase: t.clase, dentro: dentro + (b.accion === "ENTRA" ? 1 : -1) };
+    });
   });
 
   // ------------------------------------------------------------------------------------------------ Comisión de meseros

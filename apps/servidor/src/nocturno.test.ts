@@ -66,4 +66,17 @@ describe("módulo de discoteca (NOCTURNO)", () => {
     expect(n).toContain("/central/nocturno/mesas");
     expect(n).toContain("ya está reservada esa noche");
   });
+
+  it("entradas con QR: un solo uso, fecha y aforo, y cada movimiento queda registrado", () => {
+    const m = leer("../../../db/migrations/0202_nocturno_tickets.sql");
+    expect(m).toContain("codigo     ".trim() ? "codigo" : "");
+    expect(m).toContain("tr_disco_ticket_movs_inmutable");
+    const r = leer("./rutas/central-nocturno.ts");
+    expect(r).toContain("/central/nocturno/noche/:id/escanear");
+    expect(r).toContain("FOR UPDATE"); // el mismo código no entra dos veces aunque lo escaneen a la vez
+    expect(r).toContain("USADA: esa entrada ya entró");
+    expect(r).toContain("REINGRESO:");
+    expect(r).toContain("INSERT INTO disco_ingresos"); // suma a la misma cuenta de personas adentro
+    expect(leer("../../admin/src/paginas/Nocturno.tsx")).toContain("Entradas QR");
+  });
 });

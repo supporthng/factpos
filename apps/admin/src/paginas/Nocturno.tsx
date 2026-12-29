@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import QRCode from "qrcode";
 import { esCode128B, svgCode128 } from "@factpos/compartido";
 import { api } from "../api";
 import { imprimirHtml } from "../impresion";
@@ -29,7 +30,7 @@ const whatsapp = (tel: string, texto: string) => {
 };
 
 export function Nocturno() {
-  const [pestana, setPestana] = useState<"puerta" | "pulseras" | "botellas" | "reservas" | "promotores" | "comisiones" | "entradas">("puerta");
+  const [pestana, setPestana] = useState<"puerta" | "pulseras" | "botellas" | "reservas" | "promotores" | "comisiones" | "entradas" | "qr">("puerta");
   const [msg, setMsg] = useState<{ t: string; tipo: "ok" | "error" } | null>(null);
   const aviso: Aviso_ = (t, tipo = "ok") => setMsg({ t, tipo });
   return (
@@ -37,11 +38,12 @@ export function Nocturno() {
       <Encabezado titulo="Discoteca" descripcion="Abra la noche, cuente la puerta con su aforo, guarde las botellas que sobran y reciba reservas de mesa con depósito." />
       {msg && <Aviso texto={msg.t} tipo={msg.tipo} />}
       <div className="fila-acciones" style={{ marginBottom: 10 }}>
-        {([["puerta", "Puerta"], ["pulseras", "Pulseras"], ["botellas", "Botellas guardadas"], ["reservas", "Reservas"], ["promotores", "Promotores"], ["comisiones", "Meseros"], ["entradas", "Tipos de entrada"]] as const).map(([id, t]) =>
+        {([["puerta", "Puerta"], ["pulseras", "Pulseras"], ["botellas", "Botellas guardadas"], ["reservas", "Reservas"], ["qr", "Entradas QR"], ["promotores", "Promotores"], ["comisiones", "Meseros"], ["entradas", "Tipos de entrada"]] as const).map(([id, t]) =>
           <button key={id} className={"boton" + (pestana === id ? " primario" : "")} onClick={() => { setPestana(id); setMsg(null); }}>{t}</button>)}
       </div>
       {pestana === "puerta" && <Puerta aviso={aviso} />}
       {pestana === "pulseras" && <Pulseras aviso={aviso} />}
+      {pestana === "qr" && <EntradasQR aviso={aviso} />}
       {pestana === "promotores" && <Promotores aviso={aviso} />}
       {pestana === "botellas" && <Botellas aviso={aviso} />}
       {pestana === "reservas" && <Reservas aviso={aviso} />}
@@ -607,6 +609,146 @@ function Promotores({ aviso }: { aviso: Aviso_ }) {
         {!!rep.datos?.promotores.length && <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 8 }}><span>{rep.datos.totalMesas} mesas</span><b>Total {dinero(rep.datos.totalComision)}</b></div>}
         <p className="suave pequeno" style={{ marginBottom: 0 }}>Cuenta las reservas marcadas «Llegó» con ese promotor, por la fecha de la reserva.</p>
       </div>
+    </>
+  );
+}
+
+
+// ------------------------------------------------------------------------------------------------------------------ Entradas con QR
+interface TicketQR { id: string; codigo: string; fecha: string; clase: "VENTA" | "CORTESIA" | "INVITADO"; estado: "EMITIDO" | "ADENTRO" | "SALIO" | "ANULADO"; nombre: string | null; tipo: string | null; primeraEntradaEn: string | null; anuladoMotivo: string | null }
+const CLASE_QR: Record<string, string> = { VENTA: "Venta", CORTESIA: "Cortesía", INVITADO: "Lista de invitados" };
+const ESTADO_QR: Record<string, string> = { EMITIDO: "Sin usar", ADENTRO: "Adentro", SALIO: "Salió", ANULADO: "Anulada" };
+
+/** Hoja con las entradas (QR + código) para imprimir o guardar como PDF: 4 por fila. */
+async function imprimirEntradasQR(codigos: { codigo: string; nombre: string | null; clase: string; tipo: string | null }[], fecha: string, negocio: string) {
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const fichas = await Promise.all(codigos.map(async (c) => `<div class="f"><div class="t">${esc(negocio)}</div><img src="${await QRCode.toDataURL(c.codigo, { margin: 1, width: 180 })}" width="110" height="110"/>
+    <div class="c">${c.codigo}</div><div>${esc(c.tipo ?? CLASE_QR[c.clase] ?? "")}${c.nombre ? ` · ${esc(c.nombre)}` : ""}</div><div class="s">Válida el ${fechaCorta(fecha)} · un solo uso</div></div>`));
+  await imprimirHtml(`<!doctype html><html><head><meta charset="utf-8"><style>@page{margin:8mm}body{font:11px Arial,sans-serif;margin:0}.g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+    .f{border:1px dashed #888;padding:6px;text-align:center;break-inside:avoid}.t{font-weight:700;font-size:12px}.c{letter-spacing:1px;font-weight:700;margin-top:2px}.s{color:#555;font-size:9px;margin-top:2px}</style></head><body><div class="g">${fichas.join("")}</div></body></html>`);
+}
+
+function EntradasQR({ aviso }: { aviso: Aviso_ }) {
+  const { sucursales } = useCatalogo();
+  const [sucursalId, setSucursalId] = useState(sucursales[0]?.id ?? "");
+  const q = sucursalId ? `?sucursalId=${sucursalId}` : "";
+  const noche = useDatos<Noche | null>(`/central/nocturno/noche${q}`);
+  const tipos = useDatos<Tipo[]>("/central/nocturno/tipos-entrada");
+  const cajas = useDatos<{ cajaId: string; caja: string; tipo?: string; sucursalId: string }[]>("/central/facturas/cajas-abiertas");
+  const [buscar, setBuscar] = useState("");
+  const lista = useDatos<TicketQR[]>(`/central/nocturno/tickets${q}${buscar.trim() ? `${q ? "&" : "?"}buscar=${encodeURIComponent(buscar.trim())}` : ""}`);
+  const tiposOk = (tipos.datos ?? []).filter((t) => t.activo);
+  const cajasSuc = (cajas.datos ?? []).filter((c) => c.tipo !== "FACTURACION" && (!sucursalId || c.sucursalId === sucursalId));
+  const [f, setF] = useState({ clase: "VENTA", tipoId: "", cantidad: "1", nombre: "", fecha: hoyRD(), cajaId: "" });
+  const [emitiendo, setEmitiendo] = useState(false);
+  const tipoSel = tiposOk.find((t) => t.id === f.tipoId) ?? (f.clase === "VENTA" ? tiposOk.find((t) => t.presentacionId) : tiposOk[0]);
+  const cant = Math.max(1, Math.min(200, Math.round(num(f.cantidad)) || 1));
+  const caja = f.cajaId || cajasSuc[0]?.cajaId || "";
+  const emitir = async () => {
+    setEmitiendo(true);
+    try {
+      let porCobrarId: string | undefined;
+      if (f.clase === "VENTA") {
+        if (!tipoSel?.presentacionId) throw new Error("Elija un tipo de entrada con precio.");
+        if (!caja) throw new Error("Abra una caja para cobrar las entradas.");
+        const r = await api<{ id: string }>("/central/por-cobrar", { metodo: "POST", cuerpo: { cajaId: caja, items: [{ presentacionId: tipoSel.presentacionId, cantidad: String(cant) }], origen: "NOCTURNO", referencia: `Entrada ${tipoSel.nombre} (QR)` } });
+        porCobrarId = r.id;
+      }
+      const r = await api<{ fecha: string; tickets: { id: string; codigo: string }[] }>("/central/nocturno/tickets", { metodo: "POST", cuerpo: {
+        clase: f.clase, cantidad: cant, fecha: f.fecha, nombre: f.nombre.trim() || null, ...(tipoSel ? { tipoEntradaId: tipoSel.id } : {}), ...(porCobrarId ? { porCobrarId } : {}), ...(sucursalId ? { sucursalId } : {}) } });
+      aviso(`${r.tickets.length} ${r.tickets.length === 1 ? "entrada emitida" : "entradas emitidas"}.${porCobrarId ? " El cobro quedó en la caja." : ""}`);
+      await imprimirEntradasQR(r.tickets.map((t) => ({ codigo: t.codigo, nombre: f.nombre.trim() || null, clase: f.clase, tipo: tipoSel?.nombre ?? null })), r.fecha, noche.datos?.nombre ?? "Entrada");
+      setF({ ...f, nombre: "", cantidad: "1" }); void lista.recargar();
+    } catch (e) { aviso((e as Error).message, "error"); }
+    setEmitiendo(false);
+  };
+  // Puerta: el lector de códigos escribe el código y pulsa Enter
+  const campo = useRef<HTMLInputElement>(null);
+  const [codigo, setCodigo] = useState("");
+  const [accion, setAccion] = useState<"ENTRA" | "SALE">("ENTRA");
+  const [reingreso, setReingreso] = useState(false);
+  const [resultado, setResultado] = useState<{ ok: boolean; texto: string } | null>(null);
+  const escanear = async (forzar = false) => {
+    const c = codigo.trim();
+    if (!c || !noche.datos) return;
+    try {
+      const r = await api<{ nombre: string | null; clase: string; dentro: number }>(`/central/nocturno/noche/${noche.datos.id}/escanear`, { metodo: "POST", cuerpo: { codigo: c, accion, reingreso, forzar } });
+      setResultado({ ok: true, texto: `${accion === "ENTRA" ? "PUEDE PASAR" : "SALIDA REGISTRADA"} · ${CLASE_QR[r.clase] ?? r.clase}${r.nombre ? ` · ${r.nombre}` : ""} · adentro: ${r.dentro}` });
+      setCodigo(""); void lista.recargar(); void noche.recargar();
+    } catch (e) {
+      const m = (e as Error).message;
+      if (m.startsWith("AFORO:") && !forzar && confirm(`${m.replace("AFORO: ", "")}\n\n¿Dejar entrar de todos modos?`)) return escanear(true);
+      setResultado({ ok: false, texto: m }); setCodigo("");
+    }
+    campo.current?.focus();
+  };
+  const [anulando, setAnulando] = useState<{ id: string; motivo: string } | null>(null);
+  const anular = async () => {
+    if (!anulando) return;
+    try { await api(`/central/nocturno/tickets/${anulando.id}/anular`, { metodo: "POST", cuerpo: { motivo: anulando.motivo } }); setAnulando(null); void lista.recargar(); }
+    catch (e) { aviso((e as Error).message, "error"); }
+  };
+  const datos = lista.datos ?? [];
+  const cuenta = (e: string) => datos.filter((t) => t.estado === e).length;
+  return (
+    <>
+      {sucursales.length > 1 && <label className="campo" style={{ maxWidth: 260 }}><span>Sucursal</span>
+        <select value={sucursalId} onChange={(e) => setSucursalId(e.target.value)}>{sucursales.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></label>}
+      <div className="panel" style={{ marginBottom: 12, maxWidth: 720 }}>
+        <h3 style={{ marginTop: 0 }}>Puerta · escanear entrada</h3>
+        {!noche.datos && <p className="suave">Abra la noche en la pestaña Puerta para escanear.</p>}
+        {noche.datos && <>
+          <div className="fila-acciones" style={{ marginBottom: 8 }}>
+            <input ref={campo} autoFocus style={{ maxWidth: 260, letterSpacing: 1, textTransform: "uppercase" }} placeholder="Escanee o escriba el código" value={codigo}
+              onChange={(e) => setCodigo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void escanear(); }} />
+            <button className={"boton" + (accion === "ENTRA" ? " primario" : "")} onClick={() => setAccion("ENTRA")}>Entrada</button>
+            <button className={"boton" + (accion === "SALE" ? " primario" : "")} onClick={() => setAccion("SALE")}>Salida</button>
+            <label className="pequeno"><input type="checkbox" checked={reingreso} onChange={(e) => setReingreso(e.target.checked)} /> Reingreso autorizado</label>
+            <button className="boton" disabled={!codigo.trim()} onClick={() => void escanear()}>Validar</button>
+          </div>
+          {resultado && <div style={{ padding: "10px 12px", borderRadius: 8, fontWeight: 700, background: resultado.ok ? "#dcfce7" : "#fee2e2", color: resultado.ok ? "#14532d" : "#7f1d1d" }}>{resultado.texto}</div>}
+          <p className="suave pequeno" style={{ margin: "6px 0 0" }}>Adentro ahora: <b>{noche.datos.entraron - noche.datos.salieron}</b>{noche.datos.aforo ? ` de ${noche.datos.aforo}` : ""}. Un código solo entra una vez; para volver a entrar después de salir marque «Reingreso autorizado».</p>
+        </>}
+      </div>
+      <div className="panel" style={{ marginBottom: 12, maxWidth: 720 }}>
+        <h3 style={{ marginTop: 0 }}>Emitir entradas con código QR</h3>
+        <div className="dos-col">
+          <label className="campo"><span>Clase</span><select value={f.clase} onChange={(e) => setF({ ...f, clase: e.target.value })}>
+            <option value="VENTA">Venta (preventa, se cobra en caja)</option><option value="CORTESIA">Cortesía</option><option value="INVITADO">Lista de invitados</option></select></label>
+          <label className="campo"><span>Tipo de entrada</span><select value={tipoSel?.id ?? ""} onChange={(e) => setF({ ...f, tipoId: e.target.value })}>
+            {(f.clase === "VENTA" ? tiposOk.filter((t) => t.presentacionId) : tiposOk).map((t) => <option key={t.id} value={t.id}>{t.nombre}{t.precio ? ` · ${dinero(t.precio)}` : ""}</option>)}</select></label>
+          <label className="campo"><span>Cantidad</span><input className="numero" inputMode="numeric" value={f.cantidad} onChange={(e) => setF({ ...f, cantidad: e.target.value.replace(/\D/g, "") })} /></label>
+          <label className="campo"><span>Válida para la noche del</span><input type="date" min={hoyRD()} value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} /></label>
+          <label className="campo"><span>Nombre (opcional)</span><input value={f.nombre} maxLength={80} onChange={(e) => setF({ ...f, nombre: e.target.value })} /></label>
+          {f.clase === "VENTA" && cajasSuc.length > 0 && <label className="campo"><span>Cobrar en</span><select value={caja} onChange={(e) => setF({ ...f, cajaId: e.target.value })}>{cajasSuc.map((c) => <option key={c.cajaId} value={c.cajaId}>{c.caja}</option>)}</select></label>}
+        </div>
+        <button className="boton primario" disabled={emitiendo || (f.clase === "VENTA" && !tipoSel?.presentacionId)} onClick={() => void emitir()}>{emitiendo ? "Emitiendo…" : `Emitir ${cant} ${cant === 1 ? "entrada" : "entradas"} e imprimir`}</button>
+      </div>
+      <div className="fila-acciones" style={{ marginBottom: 8 }}>
+        <input style={{ maxWidth: 260 }} placeholder="Buscar por código o nombre" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+        <span className="suave pequeno">Emitidas: {datos.length} · sin usar {cuenta("EMITIDO")} · adentro {cuenta("ADENTRO")} · salieron {cuenta("SALIO")} · anuladas {cuenta("ANULADO")}</span>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(260px,1fr))", gap: 8 }}>
+        {datos.map((t) => (
+          <div key={t.id} className="tarjeta" style={{ margin: 0, opacity: t.estado === "ANULADO" ? 0.55 : 1 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b style={{ letterSpacing: 1 }}>{t.codigo}</b><span className="suave pequeno">{ESTADO_QR[t.estado]}</span></div>
+            <div className="pequeno">{t.tipo ?? CLASE_QR[t.clase]}{t.nombre ? ` · ${t.nombre}` : ""} · {fechaCorta(t.fecha)}</div>
+            {t.anuladoMotivo && <div className="suave pequeno">Anulada: {t.anuladoMotivo}</div>}
+            {anulando?.id === t.id && (
+              <div className="fila-acciones" style={{ marginTop: 6 }}>
+                <input autoFocus style={{ flex: 1 }} maxLength={200} placeholder="Motivo de la anulación" value={anulando.motivo} onChange={(e) => setAnulando({ ...anulando, motivo: e.target.value })} />
+                <button className="boton chico primario" disabled={anulando.motivo.trim().length < 3} onClick={() => void anular()}>Confirmar</button>
+                <button className="boton chico" onClick={() => setAnulando(null)}>No</button>
+              </div>
+            )}
+            <div className="fila-acciones" style={{ marginTop: 6 }}>
+              <button className="boton chico" onClick={() => void imprimirEntradasQR([{ codigo: t.codigo, nombre: t.nombre, clase: t.clase, tipo: t.tipo }], t.fecha, noche.datos?.nombre ?? "Entrada")}>Reimprimir</button>
+              {t.estado === "EMITIDO" && <button className="boton chico" onClick={() => setAnulando({ id: t.id, motivo: "" })}>Anular</button>}
+            </div>
+          </div>
+        ))}
+      </div>
+      {!datos.length && !lista.cargando && <p className="suave">No hay entradas emitidas para hoy.</p>}
     </>
   );
 }
