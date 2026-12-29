@@ -192,6 +192,7 @@ if (makensis) {
       console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, ${ed.nombre})`);
     } })),
     { nombre: "el desinstalador de Caja", correr: async () => { const f = join(salida, `FactPOS-Caja-Limpiar.exe`); await armar([`-DSALIDA=${f}`], "LimpiarCaja.nsi"); console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, limpieza de Caja)`); } },
+    { nombre: "el desinstalador total", correr: async () => { const f = join(salida, `FactPOS-Limpiar-Todo.exe`); await armar([`-DSALIDA=${f}`], "LimpiarTodo.nsi"); console.log(`Listo: ${relative(raiz, f)} (${mb(f)} MB, limpieza total)`); } },
   ];
   // Hasta 4 a la vez (cada compresión usa un núcleo y bastante memoria)
   const cola = [...trabajos];
