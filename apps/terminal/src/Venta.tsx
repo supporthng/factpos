@@ -1026,7 +1026,7 @@ export function Venta({ ajustes, config, usuario, turno, onSalir }: {
       {modal === "barra" && <Barra ajustes={ajustes} onCerrar={() => setModal(null)} />}
       {modal === "cuentas" && idx && catalogo && (
         <Cuentas ajustes={ajustes} config={config} catalogo={catalogo} nivel={nivelPrecio}
-          usuarioNombre={usuario.nombre} onCobrar={cobrarCuenta} onCerrar={() => setModal(null)} />
+          usuarioNombre={usuario.nombre} soloCobro={!!usuario.soloCobro} onCobrar={cobrarCuenta} onCerrar={() => setModal(null)} />
       )}
       {modal === "porCobrar" && (
         <PanelPorCobrar ajustes={ajustes} permitirSin={!!config.funciones?.sinComprobante} onCerrar={() => setModal(null)}

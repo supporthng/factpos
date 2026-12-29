@@ -32,8 +32,8 @@ export interface PlanCobro {
 
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit" });
 
-export function Cuentas({ ajustes, config, catalogo, nivel, usuarioNombre, soloMesero, onCobrar, onCerrar }: {
-  ajustes: Ajustes; config: ConfigCaja; catalogo: Catalogo; nivel: number; usuarioNombre?: string; soloMesero?: boolean;
+export function Cuentas({ ajustes, config, catalogo, nivel, usuarioNombre, soloMesero, soloCobro, onCobrar, onCerrar }: {
+  ajustes: Ajustes; config: ConfigCaja; catalogo: Catalogo; nivel: number; usuarioNombre?: string; soloMesero?: boolean; /** cajero de solo cobro: ve las cuentas en lectura y cobra; no abre cuentas ni toca consumos */ soloCobro?: boolean;
   onCobrar: (plan: PlanCobro) => void; onCerrar: () => void;
 }) {
   const base = `/cajas/${ajustes.cajaId}/cuentas`;
@@ -103,7 +103,7 @@ export function Cuentas({ ajustes, config, catalogo, nivel, usuarioNombre, soloM
   const papel = papeles[0] ? <ComandaPapel key={papeles[0].id} comanda={papeles[0]} onListo={() => setPapeles((p) => p.slice(1))} /> : null;
   if (cuenta) {
     return <><DetalleCuenta ajustes={ajustes} base={base} cuenta={cuenta} catalogo={catalogo} nivel={nivel} error={error} ocupado={ocupado}
-      accion={accion} modificadores={modificadores} gruposMod={gruposMod} agotados={agotados} soloMesero={soloMesero} config={config} onCobrar={onCobrar} onVolver={() => { setCuenta(null); setAviso(null); void cargarLista(); }} onCerrar={onCerrar} aviso={aviso} />{papel}</>;
+      accion={accion} modificadores={modificadores} gruposMod={gruposMod} agotados={agotados} soloMesero={soloMesero} soloCobro={soloCobro} config={config} onCobrar={onCobrar} onVolver={() => { setCuenta(null); setAviso(null); void cargarLista(); }} onCerrar={onCerrar} aviso={aviso} />{papel}</>;
   }
 
   if (pantalla === "MESAS") return <ConfigMesas ajustes={ajustes} mesas={mesas} onGuardado={() => { setPantalla(null); void cargarLista(); }} onCerrar={() => setPantalla(null)} />;
@@ -148,7 +148,7 @@ export function Cuentas({ ajustes, config, catalogo, nivel, usuarioNombre, soloM
       ) : (
         <>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-            <button className="boton primario" onClick={() => setNueva({ nombre: "", asientos: "0" })}>+ Nueva cuenta</button>
+            {!soloCobro && <button className="boton primario" onClick={() => setNueva({ nombre: "", asientos: "0" })}>+ Nueva cuenta</button>}
             {usuarioNombre && mesas.length > 0 && (
               <button className={"boton " + (soloMias ? "primario" : "fantasma")} title="Muestra solo las mesas libres y las que usted abrió"
                 onClick={() => { const v = !soloMias; setSoloMias(v); try { localStorage.setItem("factpos.soloMisMesas", v ? "1" : "0"); } catch { /* sin almacenamiento */ } }}>
@@ -189,8 +189,8 @@ export function Cuentas({ ajustes, config, catalogo, nivel, usuarioNombre, soloM
   );
 }
 
-function DetalleCuenta({ ajustes, config, base, cuenta, catalogo, nivel, error, aviso, ocupado, accion, modificadores, gruposMod, agotados, soloMesero, onCobrar, onVolver, onCerrar }: {
-  ajustes: Ajustes; config: ConfigCaja; base: string; cuenta: CuentaC; catalogo: Catalogo; nivel: number; modificadores: Modificador[]; gruposMod: GrupoMod[]; agotados: Set<string>; soloMesero?: boolean;
+function DetalleCuenta({ ajustes, config, base, cuenta, catalogo, nivel, error, aviso, ocupado, accion, modificadores, gruposMod, agotados, soloMesero, soloCobro, onCobrar, onVolver, onCerrar }: {
+  ajustes: Ajustes; config: ConfigCaja; base: string; cuenta: CuentaC; catalogo: Catalogo; nivel: number; modificadores: Modificador[]; gruposMod: GrupoMod[]; agotados: Set<string>; soloMesero?: boolean; soloCobro?: boolean;
   error: string | null; aviso: string | null; ocupado: boolean; accion: (ruta: string, cuerpo?: unknown, metodo?: string) => Promise<CuentaC | null>;
   onCobrar: (plan: PlanCobro) => void; onVolver: () => void; onCerrar: () => void;
 }) {
@@ -343,11 +343,11 @@ function DetalleCuenta({ ajustes, config, base, cuenta, catalogo, nivel, error, 
   return (
     <>
     <Modal titulo={`${cuenta.nombre} · #${cuenta.numero}`} onCerrar={onCerrar} ancho clase="cuenta-ancha">
-      <div className="cuenta-doble">
-        <section className="cuenta-catalogo" aria-label="Productos">
+      <div className={"cuenta-doble" + (soloCobro ? " una-col" : "")}>
+        {!soloCobro && <section className="cuenta-catalogo" aria-label="Productos">
           <VistaCatalogo servidor={ajustes.servidor} catalogo={catalogo} nivel={nivel} enCarrito={enCuenta} agotados={agotados} onAgregar={agregar} onCodigo={porCodigo} />
-        </section>
-        <section className="cuenta-lado" aria-label="Cuenta">
+        </section>}
+        <section className={"cuenta-lado" + (soloCobro ? " solo-lectura" : "")} aria-label="Cuenta">
           <button className="enlace" onClick={onVolver}>← Todas las cuentas</button>
           {error && <p className="error">{error}</p>}
           {aviso && <p className="suave" style={{ margin: "4px 0", color: "var(--acento, #2dd4bf)" }}>{aviso}</p>}

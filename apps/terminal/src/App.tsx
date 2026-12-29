@@ -44,7 +44,7 @@ function aplicarMarca(m: ConfigCaja["marca"]) {
 let marcaActual: ConfigCaja["marca"] | null = null;
 // Al cambiar de tema claro/oscuro, los colores de la marca se recalculan para ese fondo
 window.addEventListener("factpos:tema", () => { if (marcaActual) aplicarMarca(marcaActual); });
-export interface Usuario { id: string; nombre: string; tienePin?: boolean; /** mesero: entra directo al salón, sin turno ni cobro */ soloSalon?: boolean }
+export interface Usuario { id: string; nombre: string; tienePin?: boolean; /** mesero: entra directo al salón, sin turno ni cobro */ soloSalon?: boolean; /** cajero de solo cobro (Discoteca): cobra cuentas, no toca consumos */ soloCobro?: boolean }
 export interface Turno { id: string; abiertoEn: string; fondoInicial: string; usuarioId: string; usuario: string }
 
 /**

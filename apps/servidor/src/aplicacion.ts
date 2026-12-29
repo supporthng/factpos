@@ -253,6 +253,11 @@ export async function crearApp() {
         return rep.code(401).send({ error: "Su usuario ya no tiene acceso a esta sucursal", sesion: true });
       }
       (req as typeof req & { sesionCaja: unknown }).sesionCaja = { ...s, p: v.permisos };
+      // Cajero de solo cobro (permiso «caja.solo_cobro», se lee tal cual: el comodín «*» no lo activa): no abre cuentas ni cambia consumos.
+      // Solo cobra: marcar lo cobrado, cerrar la cuenta y calcular cómo se divide.
+      if (v.permisos.includes("caja.solo_cobro") && /^\/cajas\/[^/]+\/cuentas(\/|$)/.test(ruta) && !/^\/cajas\/[^/]+\/cuentas\/[^/]+\/(cobrada|cerrar|dividir)$/.test(ruta)) {
+        return rep.code(403).send({ error: "Su perfil es de solo cobro: los consumos los digita el mesero y los autoriza un supervisor" });
+      }
       // Quien hace la operación es quien entró con su PIN
       if (req.body && typeof req.body === "object" && !Array.isArray(req.body)) (req.body as Record<string, unknown>).usuarioId = s.u;
     }
