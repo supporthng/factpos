@@ -1,5 +1,6 @@
 import { pool, ErrorNegocio } from "../db.js";
 import { estadoLicencia } from "./cliente.js";
+import { esVersionLiteInstalada } from "./version-lite.js";
 
 /**
  * Plan «Emprendedores» (FactPOS Lite): un negocio pequeño en un solo equipo (caja, servidor y administración juntos).
@@ -25,12 +26,7 @@ const plano = (t?: string | null) => (t ?? "").normalize("NFD").replace(/[̀-ͯ]
 /** «Emprendedores» puesto a mano en el portal, o «Onetech Emprendedores» cuando la licencia se compró en Onetech. */
 export const esNombreEmprendedores = (nombre?: string | null) => ["emprendedores", "onetech emprendedores"].includes(plano(nombre));
 
-/**
- * FactPOS Lite es una VERSIÓN del programa (la que instala «FactPOS-MonoCaja-Setup.exe»), no un plan de la licencia:
- * el instalador deja FACTPOS_VERSION=LITE en el .env y con eso ya es Lite, con o sin licencia.
- * (Una licencia con el plan «Emprendedores» también la activa, como antes.)
- */
-export const esVersionLiteInstalada = () => (process.env.FACTPOS_VERSION ?? "").trim().toUpperCase() === "LITE";
+export { esVersionLiteInstalada };
 
 export async function esPlanEmprendedores(): Promise<boolean> {
   if (esVersionLiteInstalada()) return true;

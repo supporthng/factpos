@@ -11,6 +11,7 @@ import { pool, ErrorNegocio } from "../db.js";
 import { config } from "../config.js";
 import { evaluarLicencia, type ResultadoLicencia } from "./nucleo.js";
 import { syncActiva } from "../sync/sucursal.js";
+import { esVersionLiteInstalada, LITE_CAJAS, LITE_SUCURSALES } from "./version-lite.js";
 
 /**
  * Licencia en la instalación de un CLIENTE.
@@ -69,7 +70,7 @@ export async function exigirLicenciaParaVender() {
 /** Máximo de sucursales (tiendas) activas que permite la licencia (o la prueba). */
 export async function verificarCupoSucursal(c: { query: typeof pool.query }, empresaId: string, excluir?: string) {
   const r = await estadoLicencia();
-  const maximo = r.datos?.sucursales ?? PRUEBA_SUCURSALES;
+  const maximo = esVersionLiteInstalada() ? Math.min(LITE_SUCURSALES, r.datos?.sucursales ?? LITE_SUCURSALES) : (r.datos?.sucursales ?? PRUEBA_SUCURSALES);
   const n = (await c.query<{ n: number }>(
     "SELECT COUNT(*)::int AS n FROM sucursales WHERE empresa_id = $1 AND activo AND tipo = 'TIENDA' AND ($2::uuid IS NULL OR id <> $2)",
     [empresaId, excluir ?? null])).rows[0].n;
@@ -85,12 +86,14 @@ export async function verificarCupoSucursal(c: { query: typeof pool.query }, emp
  * licencias cuyo plan no lo indica. La caja de facturación no cuenta.
  */
 export async function verificarCupoCaja(c: { query: typeof pool.query }, sucursalId: string) {
-  const maximo = (await estadoLicencia()).datos?.cajas;
+  const deLicencia = (await estadoLicencia()).datos?.cajas;
+  // FactPOS Lite: una sola caja, con o sin licencia
+  const maximo = esVersionLiteInstalada() ? Math.min(LITE_CAJAS, deLicencia || LITE_CAJAS) : deLicencia;
   if (!maximo) return;
   const n = (await c.query<{ n: number }>(
     "SELECT COUNT(*)::int AS n FROM cajas WHERE sucursal_id = $1 AND activo AND NOT eliminada AND tipo = 'CAJA'", [sucursalId])).rows[0].n;
   if (n >= maximo) {
-    throw new ErrorNegocio(`Su plan permite ${maximo} caja(s) de venta por sucursal y esta sucursal ya tiene ${n}. Para agregar otra, cambie a un plan con más cajas.`, 402);
+    throw new ErrorNegocio(`Su plan permite ${maximo} caja(s) de venta por sucursal y esta sucursal ya tiene ${n}. ${esVersionLiteInstalada() ? "FactPOS Lite trabaja con una sola caja; para más cajas use la versión completa." : "Para agregar otra, cambie a un plan con más cajas."}`, 402);
   }
 }
 

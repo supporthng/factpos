@@ -66,7 +66,8 @@ describe("Acceso entre la caja y la administración (todo en uno)", () => {
   });
   it("el menú reducido solo se aplica con el plan Emprendedores (el servidor avisa con soloConsulta)", () => {
     expect(App).toContain("const SECCIONES_LITE = new Set([");
-    expect(App).toContain("(!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id) || (!!modulos?.includes(\"NOCTURNO\") && SECCIONES_LITE_NOCTURNO.has(s.id))) &&");
+    expect(App).toContain("(!cfgMovil?.soloConsulta || enLite(s.id, modulos)) &&");
+    expect(App).toContain("SECCIONES_LITE.has(id) || SECCIONES_LITE_RUBRO.has(id)");
     for (const id of ["vender", "compras", "inventario", "ajustes", "cxc", "cierres", "cotizaciones"]) expect(App).toMatch(new RegExp(`SECCIONES_LITE = new Set\\([^)]*"${id}"`));
   });
   it("la puesta en marcha no lleva a pantallas que el plan Emprendedores no tiene", () => {
@@ -97,5 +98,22 @@ describe("FactPOS Lite es una versión del instalador, no un plan de licencia", 
     process.env.FACTPOS_VERSION = "lite";
     expect(esVersionLiteInstalada()).toBe(true);
     if (antes === undefined) delete process.env.FACTPOS_VERSION; else process.env.FACTPOS_VERSION = antes;
+  });
+});
+
+describe("FactPOS Lite: básico de cada rubro y una sola caja", () => {
+  const leer = (r: string) => readFileSync(new URL(`../../../${r}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  it("una sola sucursal y una sola caja, con o sin licencia", () => {
+    const c = leer("apps/servidor/src/licencia/cliente.ts");
+    expect(c).toContain("esVersionLiteInstalada() ? Math.min(LITE_CAJAS");
+    expect(c).toContain("esVersionLiteInstalada() ? Math.min(LITE_SUCURSALES");
+  });
+  it("el menú Lite suma solo lo propio del rubro, sin las demás pantallas de la versión completa", () => {
+    const a = leer("apps/admin/src/App.tsx");
+    expect(a).toContain("(!cfgMovil?.soloConsulta || enLite(s.id, modulos))");
+    const i = a.indexOf("const SECCIONES_LITE_RUBRO");
+    const bloque = a.slice(i, i + 400);
+    for (const id of ["farmacia", "nocturno", "lavado", "lavanderia", "gomera", "boutique", "salon"]) expect(bloque).toContain(`"${id}"`);
+    for (const fuera of ["precios", "ofertas", "traspasos", "kardex", "impuestos", "padron", "certificacion", "correo", "accesoremoto"]) expect(bloque).not.toContain(`"${fuera}"`);
   });
 });
