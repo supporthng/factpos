@@ -66,7 +66,7 @@ describe("Acceso entre la caja y la administración (todo en uno)", () => {
   });
   it("el menú reducido solo se aplica con el plan Emprendedores (el servidor avisa con soloConsulta)", () => {
     expect(App).toContain("const SECCIONES_LITE = new Set([");
-    expect(App).toContain("(!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id)) &&");
+    expect(App).toContain("(!cfgMovil?.soloConsulta || SECCIONES_LITE.has(s.id) || (!!modulos?.includes(\"NOCTURNO\") && SECCIONES_LITE_NOCTURNO.has(s.id))) &&");
     for (const id of ["vender", "compras", "inventario", "ajustes", "cxc", "cierres", "cotizaciones"]) expect(App).toMatch(new RegExp(`SECCIONES_LITE = new Set\\([^)]*"${id}"`));
   });
   it("la puesta en marcha no lleva a pantallas que el plan Emprendedores no tiene", () => {

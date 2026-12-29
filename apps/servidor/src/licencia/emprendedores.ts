@@ -11,6 +11,12 @@ import { estadoLicencia } from "./cliente.js";
  */
 export const LIMITES_EMPRENDEDORES = { ecfMes: 250, usuarios: 3, avisoEcf: 200 } as const;
 
+/**
+ * FactPOS Discoteca Lite: el mismo plan Emprendedores con la edición Discoteca. Igual que Lite (250 e-CF al mes, un solo
+ * administrador, un servidor), pero con más usuarios: la caja, la puerta, la barra y las meseras con su terminal.
+ */
+export const LIMITES_DISCOTECA_LITE = { ecfMes: 250, usuarios: 10, avisoEcf: 200 } as const;
+
 /** En el celular, con este plan, solo se ve el resumen de ventas (por hora, formas de pago y más vendidos) y los reportes de ventas. */
 export const SECCIONES_MOVIL_LITE = ["resumen", "reportes"] as const;
 
@@ -21,6 +27,20 @@ export const esNombreEmprendedores = (nombre?: string | null) => ["emprendedores
 
 export async function esPlanEmprendedores(): Promise<boolean> {
   try { return esNombreEmprendedores((await estadoLicencia()).datos?.plan); } catch { return false; }
+}
+
+/** Límites del plan: los de Lite, o los de Discoteca Lite si la licencia es de la edición Discoteca. */
+async function limitesDelPlan() {
+  try {
+    const d = (await estadoLicencia()).datos;
+    if (esNombreEmprendedores(d?.plan) && d?.edicion === "DISCOTECA") return LIMITES_DISCOTECA_LITE;
+  } catch { /* sin licencia: límites de Lite */ }
+  return LIMITES_EMPRENDEDORES;
+}
+
+/** ¿Es el plan Emprendedores con la edición Discoteca (FactPOS Discoteca Lite)? */
+export async function esDiscotecaLite(): Promise<boolean> {
+  return (await limitesDelPlan()) === LIMITES_DISCOTECA_LITE;
 }
 
 type Q = { query: typeof pool.query };
@@ -48,14 +68,15 @@ export async function verificarCupoEcf(c: Q, tipoEcf: string) {
   }
 }
 
-/** Al crear o reactivar un usuario: un administrador y 2 usuarios más. */
+/** Al crear o reactivar un usuario: un administrador y los demás hasta el tope del plan (2 más en Lite; más en Discoteca Lite). */
 export async function verificarCupoUsuario(c: Q, empresaId: string, opciones: { rolId?: string | null; excluirUsuarioId?: string } = {}) {
   if (!(await esPlanEmprendedores())) return;
+  const tope = (await limitesDelPlan()).usuarios;
   const n = (await c.query<{ n: number }>(
     "SELECT COUNT(*)::int AS n FROM usuarios WHERE empresa_id = $1 AND activo AND ($2::uuid IS NULL OR id <> $2)",
     [empresaId, opciones.excluirUsuarioId ?? null])).rows[0].n;
-  if (n >= LIMITES_EMPRENDEDORES.usuarios) {
-    throw new ErrorNegocio(`Su plan Emprendedores permite ${LIMITES_EMPRENDEDORES.usuarios} usuarios (un administrador y 2 más) y ya los tiene. Desactive uno para agregar otro.`, 402);
+  if (n >= tope) {
+    throw new ErrorNegocio(`Su plan Emprendedores permite ${tope} usuarios (un administrador y ${tope - 1} más) y ya los tiene. Desactive uno para agregar otro.`, 402);
   }
   if (opciones.rolId) {
     const esAdmin = (await c.query("SELECT 1 FROM roles WHERE id = $1 AND '*' = ANY(permisos)", [opciones.rolId])).rowCount;
@@ -73,5 +94,6 @@ export async function verificarCupoUsuario(c: Q, empresaId: string, opciones: { 
 export async function usoEmprendedores() {
   if (!(await esPlanEmprendedores())) return null;
   const usuarios = (await pool.query<{ n: number }>("SELECT COUNT(*)::int AS n FROM usuarios WHERE activo")).rows[0].n;
-  return { plan: "Emprendedores", ecfMes: await ecfDelMes(pool), limiteEcf: LIMITES_EMPRENDEDORES.ecfMes, avisoEcf: LIMITES_EMPRENDEDORES.avisoEcf, usuarios, limiteUsuarios: LIMITES_EMPRENDEDORES.usuarios };
+  const lim = await limitesDelPlan();
+  return { plan: "Emprendedores", ecfMes: await ecfDelMes(pool), limiteEcf: lim.ecfMes, avisoEcf: lim.avisoEcf, usuarios, limiteUsuarios: lim.usuarios };
 }
