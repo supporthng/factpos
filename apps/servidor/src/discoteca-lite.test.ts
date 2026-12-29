@@ -39,6 +39,6 @@ describe("FactPOS Discoteca Lite", () => {
   it("el menú Lite agrega la discoteca, sucursales/terminales y equipos solo si hay módulo Discoteca", () => {
     const app = readFileSync(new URL("../../admin/src/App.tsx", import.meta.url), "utf8");
     expect(app).toContain('new Set(["nocturno", "sucursales", "equipos"])');
-    expect(app).toContain('!!modulos?.includes("NOCTURNO") && SECCIONES_LITE_NOCTURNO.has(s.id)');
+    expect(app).toContain('!!modulos?.includes("NOCTURNO") && SECCIONES_LITE_NOCTURNO.has(id)');
   });
 });

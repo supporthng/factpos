@@ -50,6 +50,7 @@ param(
   [switch]$Reenlazar,
   [switch]$Demo,
   [switch]$Master,
+  [switch]$Lite,                      # FactPOS Lite (Mono Caja): deja FACTPOS_VERSION=LITE en el .env
   [string]$Empresa = "",
   [string]$Licencia = "",
   [string]$TipoNegocio = "",          # TIENDA | MUEBLERIA | RESTAURANTE | BAR | DISCOTECA | COMIDA_RAPIDA | FARMACIA (lo elige el instalador)
@@ -502,6 +503,7 @@ if ($existe -eq "1" -and (Test-Path $envArchivo)) {
     $vars = [ordered]@{ FACTPOS_EMPRESA = $Empresa; FACTPOS_PORTAL_URL = $Portal }
     if ($Master) { $vars.MODO = "central"; $vars.TUNEL = "cloudflare"; if ($Licencia) { $vars.LICENCIA_CLAVE = $Licencia } }
     if ($TipoNegocio) { $vars.TIPO_NEGOCIO = $TipoNegocio }
+    if ($Lite) { $vars.FACTPOS_VERSION = "LITE" }
     if ($Modulos) { $vars.MODULOS_EXTRA = $Modulos }
     $lineas = @(Get-Content $envArchivo | Where-Object { $l = $_; -not ($vars.Keys | Where-Object { $l -like "$_=*" }) })
     foreach ($k in $vars.Keys) { $lineas += "$k=$($vars[$k])" }
@@ -561,6 +563,8 @@ TUNEL=$(if ($Master) { "cloudflare" } else { "" })
 LICENCIA_CLAVE=$Licencia
 # Tipo de negocio inicial: se aplica al crear la empresa (la licencia puede fijarlo después)
 TIPO_NEGOCIO=$TipoNegocio
+# Versión: LITE = FactPOS Lite (menos funciones, para negocios pequeños); vacío = completa
+FACTPOS_VERSION=$(if ($Lite) { "LITE" } else { "" })
 # Funciones adicionales elegidas al instalar (LAVADO, GOMERA, SALON, MESAS): se encienden al crear la empresa
 MODULOS_EXTRA=$Modulos
 CERT_P12_RUTA=
